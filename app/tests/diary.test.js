@@ -174,3 +174,24 @@ test('usual meal (HOM-3): the same set of foods on 3+ of 28 days and 40%+ of log
   // deleted entries and other meals don't count; older than 28 days don't count
   assert.equal(DY.usualMeal(rows, 'lunch', today), null);
 });
+
+test('last amount: a food starts at what you logged last time, in the same unit (FDB-4, v1.27)', () => {
+  const DY = require('../js/diary.js');
+  const bar = { id: 'usda-1', name: 'Protein bar', kcal: 380, protein_g: 30, carbs_g: 40, fat_g: 12, per: 'g', serving_g: 60, serving_label: '1 bar' };
+  const log = (date, qty, unit, extra) => DY.entryFromFood(Object.assign({ date, slot: 'snacks', food: bar, qty, unit }, extra || {}));
+  const units = DY.unitsFor(bar);
+  const barUnit = units[0], g = units.find((u) => u.label === 'g');
+  const older = Object.assign(log('2026-11-20', 1, barUnit), { created_at: '2026-11-20T10:00:00Z' });
+  const newer = Object.assign(log('2026-11-28', 2, barUnit), { created_at: '2026-11-28T10:00:00Z' });
+  const gone = Object.assign(log('2026-11-30', 50, g), { deleted: true });
+  const l = DY.lastAmount(bar, [older, newer, gone]);
+  assert.deepEqual({ qty: l.qty, unit: units[l.unitIdx].label }, { qty: 2, unit: barUnit.label });
+  assert.match(l.text, /2/);
+  assert.equal(DY.lastAmount(Object.assign({}, bar, { id: 'other' }), [older, newer]), null, 'never logged');
+  // The serving was renamed since: the same amount in grams.
+  const renamed = Object.assign({}, bar, { serving_label: '1 bar (60 g) NEW' });
+  const r = DY.lastAmount(renamed, [newer]);
+  assert.deepEqual({ qty: r.qty, unit: DY.unitsFor(renamed)[r.unitIdx].label }, { qty: 120, unit: 'g' });
+  // Quick adds never count.
+  assert.equal(DY.lastByRef([{ food_source: 'quick', food_ref: null, date: '2026-11-30' }]).null, undefined);
+});

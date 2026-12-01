@@ -24,11 +24,20 @@
     function amount(v, unit) { if (!v) return '0 ' + unit; return (v >= 100 ? fmt(v) : v >= 10 ? fmt(v, 1) : fmt(v, v >= 1 ? 1 : 2)) + ' ' + unit; }
 
     /* ---------- Find a food ---------- */
+    // Your last entry for each food (FDB-4, v1.27), worked out once per change to the diary.
+    var lastRows = null, lastMap = {};
+    function lastOf() { if (lastRows !== S.rows.diary) { lastRows = S.rows.diary; lastMap = DY.lastByRef(lastRows); } return lastMap; }
+    /** Start a food at what you had last time, if you've logged it before (and nothing else set the amount). */
+    function startAtLast(sh) {
+      if (!sh || !sh.food || sh.qty != null) return;
+      var l = DY.lastAmount(sh.food, null, lastOf());
+      if (l) { sh.qty = l.qty; sh.unitIdx = l.unitIdx; sh.last = l.text; }
+    }
     function resultRow(f) {
-      var b = FD.badge(f), per = f.per === 'ml' ? 'ml' : 'g';
+      var b = FD.badge(f), per = f.per === 'ml' ? 'ml' : 'g', last = lastOf()[String(f.id).slice(0, 64)];
       var serving = f.serving_g ? ' · ' + esc(f.serving_label || fmt(f.serving_g) + ' ' + per) + ' = ' + fmt(Number(f.kcal) * f.serving_g / 100) + ' kcal' : '';
       return '<button type="button" class="item food" data-a="food" data-v="' + esc(f.id) + '"><span><span class="t">' + esc(DY.calmName(f.name)) + '</span>' +
-        '<span class="s">' + (f.brand ? esc(f.brand) + ' · ' : '') + fmt(Number(f.kcal)) + ' kcal · P ' + fmt(Number(f.protein_g), 1) + ' g per 100 ' + per + serving + '</span></span>' +
+        '<span class="s">' + (last ? 'Last: ' + esc(DY.amountText(last)) + ' · ' : '') + (f.brand ? esc(f.brand) + ' · ' : '') + fmt(Number(f.kcal)) + ' kcal · P ' + fmt(Number(f.protein_g), 1) + ' g per 100 ' + per + serving + '</span></span>' +
         '<span class="badge ' + b.kind + '">' + b.text + '</span></button>';
     }
     /** "Search online" (Open Food Facts): a button, or its results for this query. Runs by itself when the catalog has no exact match (autoOnline). */
@@ -38,7 +47,9 @@
       if (o && o.q === a.q.trim()) {
         if (o.loading) return '<span class="sec">Online · Open Food Facts</span><p class="small muted">' + (o.slow ? 'Still searching… Open Food Facts can be slow. This stops after about 25 seconds.' : 'Searching Open Food Facts…') + '</p>';
         if (o.error) return '<span class="sec">Online · Open Food Facts</span><p class="small warn">' + esc(o.error) + '</p><button type="button" class="btn ghost block" data-a="offsearch">Try again</button>';
-        return '<span class="sec">Online · Open Food Facts</span>' + (o.results.length ? '<div class="list">' + o.results.map(resultRow).join('') + '</div><p class="small muted">' + esc(FD.OFF_ATTRIBUTION) + '</p>'
+        var have = {}; (a.results || []).forEach(function (f) { if (f.gtin) have[f.gtin] = 1; });
+        var offs = o.results.filter(function (f) { return !(f.gtin && have[f.gtin]) && !(a.shown && a.shown[f.id]); });
+        return '<span class="sec">Online · Open Food Facts</span>' + (offs.length ? '<div class="list">' + offs.map(resultRow).join('') + '</div><p class="small muted">' + esc(FD.OFF_ATTRIBUTION) + '</p>'
           : '<p class="small muted">Open Food Facts has nothing for "' + esc(a.q) + '" either. Create it from the label below.</p>');
       }
       // It's about to run by itself (autoOnline): say so rather than offer a button for it.
@@ -51,6 +62,9 @@
       var own = mine.length ? '<span class="sec">Your foods</span><div class="list">' + mine.map(resultRow).join('') + '</div>' : '';
       var logged = DY.matchLogged(S.rows.diary, a.q, 5);
       if (logged.length) own = '<span class="sec">Logged before</span><div class="list">' + logged.map(function (e) { return loggedRow(e); }).join('') + '</div>' + own;
+      // One row per food (FDB-4): a food already under "Logged before" isn't listed again below.
+      a.shown = {}; logged.forEach(function (e) { a.shown[e.food_ref] = 1; });
+      var cat = a.results.filter(function (f) { return !a.shown[String(f.id).slice(0, 64)]; });
       var meals = a.pick ? [] : L.matchMeals(S.rows.meals, a.q);
       if (meals.length) own += '<span class="sec">Your saved meals</span><div class="list">' + meals.map(mealRow).join('') + '</div>';
       var create = a.pick ? '' : '<button type="button" class="btn ghost block" data-a="cfnew">Create a food</button>';
@@ -62,9 +76,9 @@
       // Search online first, since newer products are often only there.
       if (!a.results.some(function (f) { return FD.hasAllWords(f, a.q); })) {
         return own + '<p class="small"><b>No exact match for "' + esc(a.q.trim()) + '".</b> <span class="muted">Newer products are often on Open Food Facts.</span></p>' + onlineHtml(true) +
-          '<span class="sec">Closest matches</span><div class="list">' + a.results.map(resultRow).join('') + '</div>' + create;
+          (cat.length ? '<span class="sec">Closest matches</span><div class="list">' + cat.map(resultRow).join('') + '</div>' : '') + create;
       }
-      return own + (own ? '<span class="sec">Catalog</span>' : '') + '<div class="list">' + a.results.map(resultRow).join('') + '</div>' +
+      return own + (own && cat.length ? '<span class="sec">Catalog</span>' : '') + (cat.length ? '<div class="list">' + cat.map(resultRow).join('') + '</div>' : '') +
         '<p class="small muted">USDA data is public domain (FoodData Central). Not seeing it?</p>' + onlineHtml(false) + create;
     }
     function where() { var a = S.sheet; return ctx.slotLabel(a.slot) + (a.date !== ctx.today() ? ', ' + ctx.dayName(a.date) : ''); }
@@ -179,6 +193,7 @@
       return wrap(f.name,
         '<div class="row"><span class="badge ' + b.kind + '">' + b.text + '</span>' + (f.brand ? '<span class="small muted">' + esc(f.brand) + '</span>' : '') + '</div>' +
         '<h2>' + esc(DY.calmName(f.name)) + '</h2>' +
+        (d.last ? '<p class="small muted">Last time: ' + esc(d.last) + '</p>' : '') +
         '<div class="amount"><div class="field"><label for="lg-q">Amount</label><input type="number" id="lg-q" inputmode="decimal" step="any" data-l="qty" value="' + qty + '"></div>' +
           '<div class="field"><span class="lab">Unit <span class="muted" id="lg-out">' + esc(gramsLine(f, qty, u)) + '</span></span><div class="chips2" role="group" aria-label="Unit">' + units.map(function (x, i) {
             return '<button type="button" data-a="lgunit" data-v="' + i + '" aria-pressed="' + (i === ui) + '">' + esc(x.label) + '</button>';
@@ -251,13 +266,14 @@
       if (/^custom:/.test(id)) {
         var row = (S.rows.customs || []).filter(function (r) { return 'custom:' + r.id === id; })[0];
         var cf = row ? L.foodOfCustom(row) : null, plain = cf && cf.recipe && !cf.serving_g;
-        S.sheet = Object.assign({ kind: 'food', food: cf, basis: row && row.servings && row.servings.length && !plain ? 'serving' : '100', back: back || null, error: row ? '' : 'This food was deleted.' },
-          plain ? { unitIdx: DY.unitsFor(cf).map(function (u) { return u.label; }).indexOf('g'), qty: 100 } : null, ctxs);
+        S.sheet = Object.assign({ kind: 'food', food: cf, basis: row && row.servings && row.servings.length && !plain ? 'serving' : '100', back: back || null, error: row ? '' : 'This food was deleted.' }, ctxs);
+        startAtLast(S.sheet);
+        if (plain && S.sheet.qty == null) { S.sheet.unitIdx = DY.unitsFor(cf).map(function (u) { return u.label; }).indexOf('g'); S.sheet.qty = 100; }
         ctx.render(); return;
       }
       S.sheet = Object.assign({ kind: 'food', food: null, basis: '100', back: back || null }, ctxs);
       ctx.render();
-      FD.get(id).then(function (f) { if (S.sheet && S.sheet.kind === 'food') { S.sheet.food = f || null; if (!f) S.sheet.error = 'This food is no longer in the catalog.'; ctx.render(); } },
+      FD.get(id).then(function (f) { if (S.sheet && S.sheet.kind === 'food') { S.sheet.food = f || null; if (!f) S.sheet.error = 'This food is no longer in the catalog.'; startAtLast(S.sheet); ctx.render(); } },
         function (e) { if (S.sheet) { S.sheet.error = 'Couldn\'t load this food: ' + (e && e.message); ctx.render(); } });
     }
 
@@ -371,10 +387,10 @@
           S.sheet.found = null; S.sheet.code = code; S.sheet.ms = ms; S.sheet.reason = 'Looking it up…'; S.sheet.looking = true;
           ctx.render();
           var mine = L.customByBarcode(S.rows.customs, code);
-          if (mine) { S.sheet = Object.assign({ kind: 'food', food: mine, basis: 'serving', scanMs: ms }, S.sheet.log, { via: 'barcode' }); ctx.render(); ctx.toast('Your food · read in ' + (ms / 1000).toFixed(1) + ' s'); return; }
+          if (mine) { S.sheet = Object.assign({ kind: 'food', food: mine, basis: 'serving', scanMs: ms }, S.sheet.log, { via: 'barcode' }); startAtLast(S.sheet); ctx.render(); ctx.toast('Your food · read in ' + (ms / 1000).toFixed(1) + ' s'); return; }
           FD.byBarcode(code).then(function (r) {
             if (!S.sheet || S.sheet.kind !== 'scan') return;
-            if (r.food) { S.sheet = Object.assign({ kind: 'food', food: r.food, basis: '100', scanMs: ms }, S.sheet.log, { via: 'barcode' }); ctx.render(); ctx.toast('Read in ' + (ms / 1000).toFixed(1) + ' s' + (r.source === 'off' ? ' · from Open Food Facts' : '')); return; }
+            if (r.food) { S.sheet = Object.assign({ kind: 'food', food: r.food, basis: '100', scanMs: ms }, S.sheet.log, { via: 'barcode' }); startAtLast(S.sheet); ctx.render(); ctx.toast('Read in ' + (ms / 1000).toFixed(1) + ' s' + (r.source === 'off' ? ' · from Open Food Facts' : '')); return; }
             S.sheet.reason = r.reason; S.sheet.looking = false; ctx.render();
           }, function (e) { if (S.sheet) { S.sheet.looking = false; S.sheet.reason = root.navigator.onLine === false ? 'You\'re offline. Looking up a barcode needs a connection.' : 'Lookup failed: ' + (e && e.message); ctx.render(); } });
         });
@@ -411,8 +427,9 @@
       recent: function (id) {
         var a = S.sheet, e = (S.rows.diary || []).filter(function (x) { return x.id === id; })[0], f = e && DY.foodOfEntry(e);
         if (!f) return;
-        var units = DY.unitsFor(f), lab = DY.unitLabelOf(e), ui = Math.max(0, units.map(function (u) { return u.label; }).indexOf(lab));
-        S.sheet = { kind: 'food', food: f, basis: '100', back: a.q ? { q: a.q, results: a.results || [], online: a.online } : { q: '', results: [] }, slot: a.slot, date: a.date, via: a.q ? 'search' : 'recent', qty: Number(e.qty) || 1, unitIdx: ui, pick: a.pick || null };
+        var o = {}; o[e.food_ref] = e;
+        var l = DY.lastAmount(f, null, o) || { qty: 1, unitIdx: 0, text: '' };
+        S.sheet = { kind: 'food', food: f, basis: '100', back: a.q ? { q: a.q, results: a.results || [], online: a.online } : { q: '', results: [] }, slot: a.slot, date: a.date, via: a.q ? 'search' : 'recent', qty: l.qty, unitIdx: l.unitIdx, last: l.text || null, pick: a.pick || null };
         ctx.render();
       },
       fdback: function () { var b = S.sheet.back, sh = S.sheet; S.sheet = { kind: 'add', q: b.q, results: b.results, online: b.online, tab: 'foods', qa: {}, slot: sh.slot, date: sh.date, pick: sh.pick || null }; ctx.render(); },
