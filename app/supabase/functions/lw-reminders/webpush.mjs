@@ -96,17 +96,17 @@ export async function vapidHeader(o) {
  * or with opts.withReason to { status, reason } (the service's explanation when it refuses).
  */
 export async function send(sub, payload, vapid, opts = {}) {
-  // payload null: a push with no contents (nothing to encrypt). The phone shows a generic notification.
-  // Used only by the diagnostic test, to tell an encryption problem from a delivery problem.
-  const body = payload == null ? null : await encrypt({ p256dh: sub.p256dh, auth: sub.auth, payload });
+  const body = await encrypt({ p256dh: sub.p256dh, auth: sub.auth, payload });
   const res = await (opts.fetch || fetch)(sub.endpoint, {
     method: 'POST',
-    headers: Object.assign({
+    headers: {
       Authorization: await vapidHeader(Object.assign({ endpoint: sub.endpoint }, vapid)),
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
       TTL: String(opts.ttl || 3600),   // a reminder more than an hour late is no use
       Urgency: 'normal'
-    }, body ? { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' } : { 'Content-Length': '0' }),
-    body: body || undefined
+    },
+    body
   });
   if (!opts.withReason) return res.status;
   // Apple and the other push services say why they refused in a short body, e.g. {"reason":"BadJwtToken"}.

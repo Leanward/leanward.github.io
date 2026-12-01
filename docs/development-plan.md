@@ -262,6 +262,8 @@ Each milestone has an **exit criteria** list. A milestone is done when every ite
 
 **Status (2026-12-01, v0.33.4):** with 0.33.3 the iPhone reported its background helper (`sw.js`) as "too old to answer": the page was current but the helper that receives pushes apparently wasn't, which would explain pushes Apple accepted but nothing showed. The helper's install now caches files one by one and never fails on one bad download (it used `addAll`, which drops the whole update); the app asks for a helper update on every start; the version check uses a MessageChannel; Settings › Reminders gains Update and Reset for the helper.
 
+**Status (2026-12-01, v0.33.5): reminders verified on the owner's iPhone.** With 0.33.4 the helper updated to the current version; the server test arrived, and the next day's scheduled reminder arrived on time. The contents-free test push added in 0.33.3 is removed (it never showed on iOS and real reminders always carry contents). **Owner step:** redeploy `lw-reminders` once, so the test button sends one push again. Leftover push sign-ups from the re-subscribes are removed automatically when Apple reports them gone.
+
 **Exit criteria:** export round-trips (every entity present in the files); deleting an account removes every Leanward row for that user (verified by query); all P0 requirements in PRD §6 are implemented.
 
 ### M8 — Hardening and beta
