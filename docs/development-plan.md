@@ -256,6 +256,8 @@ Each milestone has an **exit criteria** list. A milestone is done when every ite
 
 **Status (2026-12-01, v0.33.1):** owner set up the server (schema, VAPID and cron secrets, `lw-reminders` deployed, pg_cron every 15 minutes; first scheduled call returned 200). The public key is in `js/config.js`, so the Reminders setting is live. **Next:** a real push to the owner's iPhone.
 
+**Status (2026-12-01, v0.33.2):** first scheduled reminder was accepted by Apple but didn't show on the iPhone. Added the two reminder tests and the helper version (decisions 2026-12-01). **Owner steps:** run `schema.sql` again and redeploy `lw-reminders`.
+
 **Exit criteria:** export round-trips (every entity present in the files); deleting an account removes every Leanward row for that user (verified by query); all P0 requirements in PRD §6 are implemented.
 
 ### M8 — Hardening and beta

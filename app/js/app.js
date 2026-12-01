@@ -147,7 +147,29 @@
       '<div class="card">' + tick('checkin', 'Check-in day') +
         '<p class="small muted">' + R.niceTime(R.CHECKIN_TIME) + (cd != null ? ' on ' + WD[cd] + 's' : ' on your check-in day') + ', only while your weekly check-in is ready and not done.</p></div>' +
       '<p class="small muted">Nothing is sent if you haven\'t opened Leanward for 14 days: reminders pause until you come back.</p>' +
-      '<button type="button" class="btn block" data-a="rmsave"' + (off || sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Saving…' : 'Save') + '</button></div>';
+      '<button type="button" class="btn block" data-a="rmsave"' + (off || sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Saving…' : 'Save') + '</button>' +
+      (off || st === 'denied' ? '' : testCard(sh)) + '</div>';
+  }
+  /* Two tests that show where a reminder gets lost: on this phone (does iOS show Leanward's notifications?)
+   * or on the way (the server sends one through Apple, like a real reminder, and says what Apple answered). */
+  function testCard(sh) {
+    var d = sh.diag || {}, h = d.helper;
+    var helperLine = h === undefined ? 'Checking…' : !h ? 'Not running. Close Leanward fully and open it again from the Home Screen.'
+      : !h.version ? 'Running, but too old to answer. Close Leanward fully and open it again.'
+      : h.version + (h.version === C.VERSION ? ' (up to date)' : ' (this screen is ' + C.VERSION + ': close Leanward fully and open it again)');
+    return '<details class="card" data-keep="rmtest"' + (sh.rmtest ? ' open' : '') + '><summary><b>Not getting reminders?</b></summary>' +
+      '<p class="small muted">Background helper: ' + esc(helperLine) + '</p>' +
+      '<button type="button" class="btn ghost block" data-a="rmtestlocal"' + (d.busy ? ' disabled' : '') + '>1. Show a test here</button>' +
+      (d.local ? '<p class="small" role="status">' + esc(d.local) + '</p>' : '') +
+      '<button type="button" class="btn ghost block" data-a="rmtestserver"' + (d.busy ? ' disabled' : '') + '>2. Send a test from the server</button>' +
+      (d.server ? '<p class="small" role="status">' + esc(d.server) + '</p>' : '') +
+      '<p class="small muted">If test 1 doesn\'t appear, check iPhone Settings › Notifications › Leanward and any Focus. If 1 appears but 2 doesn\'t, the problem is between the server and this phone: note what test 2 said.</p></details>';
+  }
+  function loadHelper() {
+    var sh = state.sheet;
+    R.push.helper().then(function (h) { if (state.sheet === sh) { sh.diag = Object.assign({}, sh.diag, { helper: h }); render(); } }, function () {
+      if (state.sheet === sh) { sh.diag = Object.assign({}, sh.diag, { helper: null }); render(); }
+    });
   }
   function saveReminders(r, msg) {
     var p = state.rows.profile; if (!p) return Promise.resolve();
@@ -283,6 +305,7 @@
       '<div class="cardhead"><h2 id="about-h">' + root.LW.ui.icon('info') + 'About</h2><span class="small muted">Version ' + esc(C.VERSION) + '</span></div>' +
       '<details class="advanced"><summary>Advanced: connection and backup</summary>' +
       statusRow('Version', true, C.VERSION) +
+      (state.swVersion ? statusRow('Background helper', state.swVersion === C.VERSION, state.swVersion) : '') +
       statusRow('Network', online, online ? 'Online' : 'Offline') +
       statusRow('Database', state.ping.ok, state.ping.ok ? state.ping.message : state.ping.ok === false ? 'Not connected' : 'Checking…') +
       (state.ping.ok === false ? '<p class="small muted">' + esc(state.ping.reason) + '</p>' : '') +
@@ -438,7 +461,7 @@
       });
     },
     reminders: function () {
-      state.sheet = { kind: 'reminders', r: R.normalize(reminderPrefs()), busy: false, error: '' }; render();
+      state.sheet = { kind: 'reminders', r: R.normalize(reminderPrefs()), busy: false, error: '', diag: {} }; render(); loadHelper();
       if (state.push.here == null || state.push.here === 'none') R.push.current().then(function (s) { if (!s && state.push.here == null) { state.push.here = 'none'; render(); } }, function () {});
     },
     rmday: function (v) {
@@ -465,6 +488,28 @@
       }).catch(function (e) {
         if (state.sheet === sh) { sh.busy = false; sh.error = 'Reminders weren\'t turned on: ' + ((e && e.message) || 'try again') + ' Nothing was changed.'; render(); }
       });
+    },
+    rmtestlocal: function () {
+      var sh = state.sheet, d = sh.diag = sh.diag || {};
+      if (R.push.env().permission !== 'granted') { d.local = 'Turn a reminder on and tap Save first, so iOS can ask for permission.'; render(); return; }
+      R.push.localTest().then(function () { d.local = 'Sent. You should see it now (lock the phone if nothing shows while Leanward is open).'; render(); },
+        function (e) { d.local = 'iOS didn\'t show it: ' + ((e && e.message) || 'unknown reason') + '.'; render(); });
+    },
+    rmtestserver: function () {
+      var sh = state.sheet, d = sh.diag = sh.diag || {};
+      if (root.navigator.onLine === false) { d.server = 'You\'re offline.'; render(); return; }
+      d.busy = true; d.server = 'Sending…'; render();
+      R.push.current().then(function (sub) {
+        if (!sub) throw new Error('This phone isn\'t signed up for reminders yet. Turn one on and tap Save, then try again.');
+        return R.push.serverTest();
+      }).then(function (r) {
+        var st = (r.statuses || []).join(', ');
+        d.server = !r.phones ? 'Nothing sent: either a test went in the last minute (wait a minute and try again), or the server has no phone saved for you (turn a reminder on, tap Save, then try again).'
+          : r.sent ? 'Sent to ' + r.sent + ' phone' + (r.sent === 1 ? '' : 's') + ' and Apple accepted it (' + st + '). It should appear within a minute; lock the phone to be sure.'
+          : r.gone ? 'Apple says this phone\'s sign-up is no longer valid (' + st + '). Turn reminders off, Save, then on again and Save.'
+          : 'Apple didn\'t accept it (' + (st || 'no answer') + ').' + (r.detail ? ' ' + r.detail : '');
+      }).catch(function (e) { d.server = 'The test didn\'t go: ' + ((e && e.message) || 'try again') + (/\.$/.test((e && e.message) || '') ? '' : '.'); })
+        .then(function () { d.busy = false; render(); });
     },
     rmresume: function () {
       R.push.resume().then(function () { state.push.here = 'ok'; toast('Reminders back on'); render(); }, function (e) { toast('Couldn\'t resume: ' + ((e && e.message) || 'try again')); });
@@ -777,7 +822,8 @@
     // Off on localhost so a refresh always shows your latest edits; add ?sw=1 to test offline locally.
     if (local && !/[?&]sw=1/.test(root.location.search)) { state.sw = 'Off on localhost'; return; }
     root.navigator.serviceWorker.register('sw.js').then(function () { return root.navigator.serviceWorker.ready; })
-      .then(function () { state.sw = 'Ready'; refresh(); }, function () { state.sw = 'Could not start'; refresh(); });
+      .then(function () { state.sw = 'Ready'; refresh(); return R.push.helper(); }, function () { state.sw = 'Could not start'; refresh(); })
+      .then(function (h) { if (h && h.version) { state.swVersion = h.version; refresh(); } }, function () {});
   }
 
   render();

@@ -88,3 +88,25 @@ test('the VAPID public key in config.js, when set, is a valid P-256 public key',
   assert.equal(b.length, 65); assert.equal(b[0], 4);
   require('crypto').createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b.subarray(1, 33).toString('base64url'), y: b.subarray(33).toString('base64url') } });
 });
+
+test('the service worker still shows reminders if its shared words file failed to load, and shows test reminders', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  const run = (importScripts) => {
+    const shown = [], listeners = {};
+    const self = { registration: { scope: 'https://leanward.example/', showNotification: (t, o) => { shown.push(o); return Promise.resolve(); } }, clients: {}, addEventListener: (n, f) => { listeners[n] = f; } };
+    self.self = self;
+    new Function('self', 'importScripts', 'caches', 'fetch', src)(self, importScripts(self), {}, () => {});
+    const fire = (t) => { let p; listeners.push({ data: { json: () => ({ t }) }, waitUntil: (x) => { p = x; } }); return p; };
+    return { shown, fire, listeners, self };
+  };
+  const broken = run(() => () => { throw new Error('network'); });
+  const ok = run((self) => () => { self.LW = { reminders: R }; });
+  return Promise.all(['log', 'weigh', 'checkin', 'test'].map((k) => Promise.all([broken.fire(k), ok.fire(k)]))).then(() => {
+    assert.deepEqual(broken.shown.map((o) => o.body), ok.shown.map((o) => o.body), 'fallback words match js/reminders.js');
+    assert.equal(ok.shown[3].body, R.TEST_TEXT.body);
+    assert.equal(ok.shown[3].data.open, null, 'a test opens nothing in particular');
+    // The app can ask which version is running.
+    let answer; ok.listeners.message({ data: { lwPing: true }, source: { postMessage: (m) => { answer = m; } } });
+    assert.deepEqual(answer, { lwPong: require('../js/config.js').CACHE_PREFIX + require('../js/config.js').VERSION, shared: true });
+  });
+});

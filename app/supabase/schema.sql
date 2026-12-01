@@ -804,3 +804,17 @@ $$;
 revoke all on function public.lw_reminders_due(timestamptz) from public, anon, authenticated;
 revoke all on function public.lw_reminders_claim() from public, anon, authenticated;
 revoke all on function public.lw_push_gone(text[]) from public, anon, authenticated;
+
+-- Settings › Reminders › "Send a test from the server" (v0.33.2): the Edge Function, after checking who is
+-- signed in, asks for that person's phones. At most one test a minute per phone; only the server's key
+-- can call this.
+alter table public.lw_push_subscriptions add column if not exists last_test timestamptz;
+
+create or replace function public.lw_push_test_targets(p_user uuid)
+returns table (endpoint text, p256dh text, auth text)
+language sql set search_path = '' as $$
+  update public.lw_push_subscriptions s set last_test = now()
+  where s.user_id = p_user and (s.last_test is null or s.last_test < now() - interval '1 minute')
+  returning s.endpoint, s.p256dh, s.auth;
+$$;
+revoke all on function public.lw_push_test_targets(uuid) from public, anon, authenticated;
