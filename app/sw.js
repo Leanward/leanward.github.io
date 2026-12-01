@@ -3,7 +3,7 @@
  * This worker only ever creates or deletes caches whose names start with "leanward-", so it can't
  * disturb anything else that might share the origin (e.g. during the move off kevo00012.github.io).
  */
-var CACHE = 'leanward-0.33.3';
+var CACHE = 'leanward-0.33.4';
 var PREFIX = 'leanward-';
 var SHELL = [
   './',
@@ -60,8 +60,13 @@ var SHELL = [
   'js/app.js'
 ];
 
+// Each file is cached on its own, and a file that fails doesn't stop the update (v0.33.4): with addAll, one
+// failed download threw the whole new version away and the phone kept running an old copy of this file,
+// one without the reminders code. A file missed here is cached the next time the app fetches it.
 self.addEventListener('install', function (event) {
-  event.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+  event.waitUntil(caches.open(CACHE).then(function (c) {
+    return Promise.all(SHELL.map(function (f) { return c.add(f).catch(function () { return null; }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (event) {
@@ -132,8 +137,13 @@ self.addEventListener('notificationclick', function (event) {
 });
 
 // The app asks which version of this file is running (Profile › About, and the Reminders tests).
+// Replies on the private channel the app sends (more reliable on iPhone), or to the window that asked.
 self.addEventListener('message', function (event) {
-  if (event.data && event.data.lwPing && event.source) {
-    event.source.postMessage({ lwPong: CACHE, shared: !!(self.LW && self.LW.reminders) });
+  var d = event.data || {};
+  if (d.lwPing) {
+    var reply = { lwPong: CACHE, shared: !!(self.LW && self.LW.reminders) };
+    if (event.ports && event.ports[0]) event.ports[0].postMessage(reply);
+    else if (event.source) event.source.postMessage(reply);
   }
+  if (d.lwSkip) self.skipWaiting();
 });

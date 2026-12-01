@@ -110,3 +110,20 @@ test('the service worker still shows reminders if its shared words file failed t
     assert.deepEqual(answer, { lwPong: require('../js/config.js').CACHE_PREFIX + require('../js/config.js').VERSION, shared: true });
   });
 });
+
+test('a new helper installs even if one file fails to download, and answers on a private channel', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  const listeners = {}, added = [];
+  let skipped = false;
+  const self = { registration: { scope: 'https://leanward.example/' }, clients: {}, addEventListener: (n, f) => { listeners[n] = f; }, skipWaiting: () => { skipped = true; return Promise.resolve(); } };
+  self.self = self;
+  const caches = { open: () => Promise.resolve({ add: (f) => { added.push(f); return f === 'css/app.css' ? Promise.reject(new Error('500')) : Promise.resolve(); } }) };
+  new Function('self', 'importScripts', 'caches', 'fetch', src)(self, () => { self.LW = { reminders: R }; }, caches, () => {});
+  let p; listeners.install({ waitUntil: (x) => { p = x; } });
+  return p.then(() => {
+    assert.ok(added.length > 40 && added.includes('js/reminders.js'));
+    assert.ok(skipped, 'the update goes ahead despite the failed file');
+    let got; listeners.message({ data: { lwPing: true }, ports: [{ postMessage: (m) => { got = m; } }] });
+    assert.equal(got.lwPong, 'leanward-' + require('../js/config.js').VERSION);
+  });
+});
