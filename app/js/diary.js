@@ -171,6 +171,30 @@
       .forEach(function (e) { if (!seen[e.food_ref] && out.length < (limit || 20)) { seen[e.food_ref] = 1; out.push(e); } });
     return out;
   }
+  /** The most recent entry for each food you've logged: { food_ref: entry } (quick adds and deleted entries left out). */
+  function lastByRef(entries) {
+    var out = {};
+    (entries || []).forEach(function (e) {
+      if (e.deleted || !e.food_ref || e.food_source === 'quick') return;
+      var o = out[e.food_ref];
+      if (!o || (o.date + (o.created_at || '')) < (e.date + (e.created_at || ''))) out[e.food_ref] = e;
+    });
+    return out;
+  }
+  /**
+   * The amount to start a food at: what you logged last time (FDB-4, v1.27). { qty, unitIdx, text } in
+   * unitsFor(food), or null if you've never logged it. When last time's unit no longer exists for the food
+   * (a serving renamed), the same amount in grams (or ml).
+   */
+  function lastAmount(food, entries, byRef) {
+    var e = food && (byRef || lastByRef(entries))[String(food.id).slice(0, 64)];
+    if (!e) return null;
+    var units = unitsFor(food), labels = units.map(function (u) { return u.label; }), i = labels.indexOf(unitLabelOf(e));
+    if (i >= 0 && Number(e.qty) > 0) return { qty: Number(e.qty), unitIdx: i, text: amountText(e) };
+    var base = labels.indexOf(food.per === 'ml' ? 'ml' : 'g');
+    if (base < 0 || !(Number(e.grams) > 0)) return null;
+    return { qty: round(Number(e.grams), 1), unitIdx: base, text: amountText(e) };
+  }
   /** Foods logged before whose name has every word of the query (search shows them first), most recent first.
    *  Your own created foods are left out: search lists them under "Your foods" already. */
   function matchLogged(entries, q, limit) {
@@ -297,7 +321,7 @@
   }
 
   var api = { atwaterNote: atwaterNote, matchLogged: matchLogged, SLOTS: SLOTS, NUTRIENTS: NUTRIENTS, G_PER_OZ: G_PER_OZ, unitsFor: unitsFor, amountsFor: amountsFor, entryFromFood: entryFromFood, foodOfEntry: foodOfEntry,
-    updateEntry: updateEntry, quickAdd: quickAdd, totals: totals, versusTarget: versusTarget, recents: recents, frequents: frequents,
+    updateEntry: updateEntry, quickAdd: quickAdd, totals: totals, versusTarget: versusTarget, recents: recents, lastByRef: lastByRef, lastAmount: lastAmount, frequents: frequents,
     quickPicks: quickPicks, usualMeal: usualMeal, servingLabel: servingLabel, unitLabelOf: unitLabelOf, amountText: amountText, calmName: calmName, copyEntries: copyEntries, slotForTime: slotForTime, addDays: addDays };
   if (node) module.exports = api;
   else { root.LW.diary = api; }
