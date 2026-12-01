@@ -527,7 +527,9 @@ revoke all on public.lw_food_imports from anon, authenticated;
 -- Ranking: text match; plain (USDA generic) foods before branded ones, unless the query names a brand
 -- that isn't already in the food's name ("quest bar"); whole-word matches; names that start with the first word; raw
 -- (or the preparation the query asks for); an exact name. Then shorter names. Near-identical name +
--- brand pairs are collapsed to the best one. The user's own foods and history come first in the app.
+-- brand pairs are collapsed to the best one: since v0.34.1 "near-identical" ignores word order, case and
+-- punctuation, so USDA's SR Legacy and FNDDS copies of one food ("Oil, almond" / "Almond oil") show once.
+-- The user's own foods and history come first in the app.
 create or replace function public.lw_search_foods(q text, max_results integer default 25)
 returns table (id text, source text, verification text, name text, brand text, gtin text, kcal numeric, protein_g numeric,
   carbs_g numeric, fat_g numeric, per text, serving_g numeric, serving_label text, preparation text, score real)
@@ -596,7 +598,10 @@ as $$
     ) bh on true
     where char_length(qq.t) >= 2
   ), ranked as (
-    select h.*, row_number() over (partition by lower(h.name), lower(coalesce(h.brand, '')) order by h.score desc, h.published desc nulls last) as n
+    select h.*, row_number() over (partition by
+        array_to_string(array(select w from unnest(regexp_split_to_array(lower(regexp_replace(h.name, '[^a-zA-Z0-9 ]', ' ', 'g')), '\s+')) w
+          where w <> '' order by w), ' '),
+        lower(coalesce(h.brand, '')) order by h.score desc, h.published desc nulls last) as n
     from hits h
   )
   select r.id, r.source, r.verification, r.name, r.brand, r.gtin, r.kcal, r.protein_g, r.carbs_g, r.fat_g, r.per,

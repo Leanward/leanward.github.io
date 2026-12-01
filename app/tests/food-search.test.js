@@ -25,7 +25,11 @@ const foods = [
   // Seen on the real catalog (2026-11-18): Thomas' protein bagels aren't in it, and "protein bagel" showed protein bars.
   ['usda:14', 'usda-branded', 'verified', 'Everything Bagels, Everything', "Thomas'", null, 250, 9, 49, 2, null],
   ['usda:15', 'usda-branded', 'verified', 'Plain Bagels, Plain', "Thomas'", null, 245, 9, 48, 1.5, null],
-  ['usda:16', 'usda-sr-legacy', 'verified', 'Formulated Bar, SOUTH BEACH protein bar', null, null, 380, 30, 40, 12, null]
+  ['usda:16', 'usda-sr-legacy', 'verified', 'Formulated Bar, SOUTH BEACH protein bar', null, null, 380, 30, 40, 12, null],
+  // Seen on the real catalog (2026-12-01): SR Legacy and FNDDS hold the same foods with the words reordered.
+  ['usda:17', 'usda-sr-legacy', 'verified', 'Oil, almond', null, null, 884, 0, 0, 100, null],
+  ['usda:18', 'usda-fndds', 'verified', 'Almond oil', null, null, 884, 0, 0, 100, null],
+  ['usda:19', 'usda-sr-legacy', 'verified', 'Nuts, almond butter, plain', null, null, 614, 21, 19, 56, null]
 ];
 const q = (v) => (v == null ? 'null' : typeof v === 'number' ? String(v) : `'${v.replace(/'/g, "''")}'`);
 const insert = `insert into public.lw_foods (id, source, source_id, verification, name, brand, gtin, kcal, protein_g, carbs_g, fat_g, preparation) values
@@ -56,7 +60,8 @@ test('catalog search and barcode lookup (real PostgreSQL)', { skip: BIN ? false 
       ['b', 'one letter: no results'],
       ['zzzzqq', 'no match'],
       ['thomas everything protein bagels', 'no food has every word: closest matches (all but one)'],
-      ['protein bagel', 'two words, no exact match: the food (last word) wins over the describing word']
+      ['protein bagel', 'two words, no exact match: the food (last word) wins over the describing word'],
+      ['almond', 'the same food with its words reordered shows once; a different food stays']
     ];
     db.file('q.sql', as + '\n' + queries.map(([t]) => search(t)).join('\n') +
       `\nselect id from public.lw_food_by_barcode('00012345678905');\nselect count(*) from public.lw_food_by_barcode('12345');`);
@@ -76,6 +81,8 @@ test('catalog search and barcode lookup (real PostgreSQL)', { skip: BIN ? false 
     assert.equal(res.salmon[0], 'usda:13', JSON.stringify(res.salmon));
     assert.equal(res['dairy fa'][0], 'usda:6');
     assert.ok(res["snack co's banana"][0] === 'usda:4' || res["snack co's banana"][0] === 'usda:5', JSON.stringify(res["snack co's banana"]));
+    assert.equal(res.almond.filter((x) => x === 'usda:17' || x === 'usda:18').length, 1, 'Oil, almond / Almond oil shown once: ' + JSON.stringify(res.almond));
+    assert.ok(res.almond.includes('usda:19'), 'almond butter is a different food');
     assert.deepEqual(res.b, []);
     assert.deepEqual(res.zzzzqq, []);
     assert.equal(res['thomas everything protein bagels'][0], 'usda:14', JSON.stringify(res['thomas everything protein bagels']));
