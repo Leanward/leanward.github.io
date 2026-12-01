@@ -80,3 +80,14 @@ test('send posts the encrypted body with the Web Push headers and returns the st
   assert.match(seen.init.headers.Authorization, /^vapid t=/);
   assert.equal(decrypt(Buffer.from(seen.init.body), ua, auth), '{"t":"checkin"}');
 });
+
+test('a push with no contents has no body and no encryption headers', async () => {
+  const wp = await load();
+  const k = await wp.generateVapidKeys();
+  let seen;
+  await wp.send({ endpoint: 'https://web.push.apple.com/x', p256dh: 'unused', auth: 'unused' }, null, { subject: 'mailto:a@example.com', ...k }, { fetch: async (u, init) => { seen = init; return { status: 201 }; } });
+  assert.equal(seen.body, undefined);
+  assert.equal(seen.headers['Content-Encoding'], undefined);
+  assert.equal(seen.headers['Content-Length'], '0');
+  assert.match(seen.headers.Authorization, /^vapid t=/);
+});
