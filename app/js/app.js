@@ -154,15 +154,19 @@
    * or on the way (the server sends one through Apple, like a real reminder, and says what Apple answered). */
   function testCard(sh) {
     var d = sh.diag || {}, h = d.helper;
-    var helperLine = h === undefined ? 'Checking…' : !h ? 'Not running. Close Leanward fully and open it again from the Home Screen.'
-      : !h.version ? 'Running, but too old to answer. Close Leanward fully and open it again.'
-      : h.version + (h.version === C.VERSION ? ' (up to date)' : ' (this screen is ' + C.VERSION + ': close Leanward fully and open it again)');
+    var upToDate = h && h.version === C.VERSION;
+    var helperLine = h === undefined ? 'Checking…' : !h ? 'Not installed.'
+      : (h.version ? h.version + (upToDate ? ' (up to date)' : ' (out of date; this screen is ' + C.VERSION + ')') : 'an old version that can\'t answer')
+        + (h.waiting ? ' · a new one is waiting' : '') + (h.installing ? ' · a new one is installing' : '') + (h.controlled ? '' : ' · not in charge of this page');
     return '<details class="card" data-keep="rmtest"' + (sh.rmtest ? ' open' : '') + '><summary><b>Not getting reminders?</b></summary>' +
-      '<p class="small muted">Background helper: ' + esc(helperLine) + '</p>' +
+      '<p class="small muted">Background helper (receives reminders): ' + esc(helperLine) + '</p>' +
+      (h && !upToDate ? '<button type="button" class="btn block" data-a="rmhelperupdate"' + (d.busy ? ' disabled' : '') + '>Update background helper</button>' : '') +
+      (d.helperMsg ? '<p class="small" role="status">' + esc(d.helperMsg) + '</p>' : '') +
       '<button type="button" class="btn ghost block" data-a="rmtestlocal"' + (d.busy ? ' disabled' : '') + '>1. Show a test here</button>' +
       (d.local ? '<p class="small" role="status">' + esc(d.local) + '</p>' : '') +
       '<button type="button" class="btn ghost block" data-a="rmtestserver"' + (d.busy ? ' disabled' : '') + '>2. Send a test from the server</button>' +
       (d.server ? '<p class="small" role="status">' + esc(d.server) + '</p>' : '') +
+      (h !== undefined && !upToDate ? '<button type="button" class="link" data-a="rmhelperreset">Still out of date? Reset the background helper</button>' : '') +
       '<p class="small muted">If test 1 doesn\'t appear, check iPhone Settings › Notifications › Leanward and any Focus. If 1 appears but 2 doesn\'t, the problem is between the server and this phone: note what test 2 said.</p></details>';
   }
   function loadHelper() {
@@ -488,6 +492,19 @@
       }).catch(function (e) {
         if (state.sheet === sh) { sh.busy = false; sh.error = 'Reminders weren\'t turned on: ' + ((e && e.message) || 'try again') + ' Nothing was changed.'; render(); }
       });
+    },
+    rmhelperupdate: function () {
+      var sh = state.sheet, d = sh.diag = sh.diag || {};
+      if (root.navigator.onLine === false) { d.helperMsg = 'You\'re offline.'; render(); return; }
+      d.busy = true; d.helperMsg = 'Updating…'; render();
+      R.push.updateHelper().then(function (res) {
+        d.helperMsg = { updated: 'Updated.', same: 'No newer version was found.', slow: 'Still updating. Close Leanward fully, open it again, and check here.', failed: 'The update didn\'t install. Try Reset below.', none: 'No helper is installed. Close Leanward fully and open it again.' }[res] || res;
+      }, function (e) { d.helperMsg = 'Update didn\'t work: ' + ((e && e.message) || 'unknown') + '. Try Reset below.'; })
+        .then(function () { d.busy = false; delete d.helper; render(); loadHelper(); });
+    },
+    rmhelperreset: function () {
+      if (!root.confirm('Reset the background helper? Leanward reloads, and you\'ll need to turn reminders on again on this phone (Settings › Reminders › Save). Your data isn\'t affected.')) return;
+      R.push.resetHelper().then(function () { store.set('tab', 'profile'); root.location.reload(); }, function (e) { toast('Reset didn\'t work: ' + ((e && e.message) || 'try again')); });
     },
     rmtestlocal: function () {
       var sh = state.sheet, d = sh.diag = sh.diag || {};
@@ -821,7 +838,8 @@
     if (!('serviceWorker' in root.navigator)) { state.sw = 'Not supported here'; return; }
     // Off on localhost so a refresh always shows your latest edits; add ?sw=1 to test offline locally.
     if (local && !/[?&]sw=1/.test(root.location.search)) { state.sw = 'Off on localhost'; return; }
-    root.navigator.serviceWorker.register('sw.js').then(function () { return root.navigator.serviceWorker.ready; })
+    // Ask for the newest helper on every start too: iOS can be slow to check by itself.
+    root.navigator.serviceWorker.register('sw.js').then(function (reg) { try { reg.update().catch(function () {}); } catch (e) { /* older browsers */ } return root.navigator.serviceWorker.ready; })
       .then(function () { state.sw = 'Ready'; refresh(); return R.push.helper(); }, function () { state.sw = 'Could not start'; refresh(); })
       .then(function (h) { if (h && h.version) { state.swVersion = h.version; refresh(); } }, function () {});
   }

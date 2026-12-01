@@ -165,20 +165,58 @@
         });
       });
     },
-    /** Which version of the offline helper (sw.js) is running, and whether its reminder words loaded. */
+    /**
+     * The offline helper (sw.js) behind reminders: { version (null if it can't answer), shared, state,
+     * waiting, installing, controlled }, or null if none is registered. Asks on a private channel.
+     */
     helper: function () {
       var sw = root.navigator.serviceWorker;
       if (!sw) return Promise.resolve(null);
       return sw.getRegistration().then(function (reg) {
-        var w = reg && (reg.active || reg.waiting || reg.installing);
-        if (!w) return null;
+        var w = reg && reg.active;
+        if (!reg) return null;
+        var base = { state: w ? w.state : 'none', waiting: !!reg.waiting, installing: !!reg.installing, controlled: !!sw.controller };
+        if (!w) return Object.assign(base, { version: null });
         return new Promise(function (resolve) {
-          var done = function (v) { sw.removeEventListener('message', on); clearTimeout(t); resolve(v); };
-          var on = function (e) { if (e.data && e.data.lwPong) done({ version: String(e.data.lwPong).replace(/^leanward-/, ''), shared: !!e.data.shared, state: w.state }); };
-          var t = setTimeout(function () { done({ version: null, state: w.state }); }, 2000);
-          sw.addEventListener('message', on);
-          w.postMessage({ lwPing: true });
+          var ch = new root.MessageChannel(), t = setTimeout(function () { resolve(Object.assign(base, { version: null })); }, 3000);
+          ch.port1.onmessage = function (e) {
+            clearTimeout(t);
+            resolve(Object.assign(base, { version: e.data && e.data.lwPong ? String(e.data.lwPong).replace(/^leanward-/, '') : null, shared: !!(e.data && e.data.shared) }));
+          };
+          w.postMessage({ lwPing: true }, [ch.port2]);
         });
+      });
+    },
+    /** Asks the browser to fetch the newest helper now and switch to it. Resolves 'updated', 'same' or an error message. */
+    updateHelper: function () {
+      var sw = root.navigator.serviceWorker;
+      return sw.getRegistration().then(function (reg) {
+        if (!reg) return 'none';
+        return reg.update().then(function () {
+          var w = reg.installing || reg.waiting;
+          if (!w) return 'same';
+          if (w.state === 'installed') w.postMessage({ lwSkip: true });
+          return new Promise(function (resolve) {
+            var t = setTimeout(function () { resolve('slow'); }, 15000);
+            w.addEventListener('statechange', function () {
+              if (w.state === 'installed') w.postMessage({ lwSkip: true });
+              if (w.state === 'activated') { clearTimeout(t); resolve('updated'); }
+              if (w.state === 'redundant') { clearTimeout(t); resolve('failed'); }
+            });
+          });
+        });
+      });
+    },
+    /**
+     * Last resort: removes the helper (and with it this phone's push sign-up), so the next load installs a
+     * fresh one. Reminders then need turning on again on this phone.
+     */
+    resetHelper: function () {
+      var sw = root.navigator.serviceWorker;
+      return current().then(function (sub) {
+        return sub ? rpc('lw_push_remove', { p_endpoint: sub.endpoint }).catch(function () { return null; }) : null;
+      }).then(function () { return sw.getRegistrations(); }).then(function (regs) {
+        return Promise.all(regs.map(function (r) { return r.unregister(); }));
       });
     }
   };
