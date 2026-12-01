@@ -54,14 +54,17 @@
   function preview(profile, choice, today, manual) {
     var p = calc.plan.plan(profile, choice, today);
     var calcd = { kcal: p.calories.kcal, proteinG: p.macros.proteinG, fatG: p.macros.fatG, carbsG: p.macros.carbsG, fiberG: p.macros.fiberG };
-    var m = manual || {};
+    // A calorie box holding 0 or less (half-typed, or cleared to "0") counts as not entered: the calculated
+    // calories stay, with a note, instead of the calculation stopping (seen in an error report, v0.18.2).
+    var m = Object.assign({}, manual || {}), note = [];
+    if (m.kcal != null && !(m.kcal > 0)) { delete m.kcal; note.push({ id: 'kcal-not-positive', message: 'Enter calories above 0. Until then, the calculated calories are shown.' }); }
     var edited = m.kcal != null || m.proteinG != null || m.fatG != null;
-    if (!edited) return { plan: p, final: calcd, origin: 'calculated', warnings: [] };
+    if (!edited) return { plan: p, final: calcd, origin: 'calculated', warnings: note };
     var kc = calc.targets.manualCalories(m.kcal != null ? m.kcal : calcd.kcal, p.calories.floor);
     var prot = m.proteinG != null ? Math.round(m.proteinG) : calcd.proteinG;
     var fat = m.fatG != null ? Math.round(m.fatG) : calcd.fatG;
     var chk = calc.macros.checkManualMacros({ kcal: kc.kcal, proteinG: prot, fatG: fat, kg: profile.kg, cm: profile.cm });
-    var warnings = (kc.raisedToFloor ? [{ id: 'below-floor', message: kc.message }] : []).concat(chk.warnings);
+    var warnings = note.concat(kc.raisedToFloor ? [{ id: 'below-floor', message: kc.message }] : []).concat(chk.warnings);
     if (m.kcal != null) warnings = warnings.concat(calc.targets.paceWarnings(kc.kcal, p.tdee, profile.kg));
     if (chk.carbsG < 50 && !chk.warnings.some(function (w) { return w.id === 'over-calories'; })) warnings.push({ id: 'carbs-under-50', message: 'Carbs would fall under 50 g.' });
     var final = { kcal: kc.kcal, proteinG: prot, fatG: fat, carbsG: chk.carbsG, fiberG: calc.core.round(14 * kc.kcal / 1000) };
