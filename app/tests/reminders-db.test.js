@@ -152,3 +152,19 @@ insert into public.lw_recommendations (user_id, id, type, proposed, status) valu
     assert.equal(got.size, expected);
   });
 });
+
+test('test sends: only the server can ask, one a minute per phone', { skip }, () => {
+  withPostgres({ users: [A, B] }, (db) => {
+    setup(db);
+    sql(db, 'seed.sql', person(A, 'UTC', { log: { on: false } }) + '\n' + person(B, 'UTC', { log: { on: false } }));
+    const t = () => sql(db, 't.sql', `select count(*) from public.lw_push_test_targets('${A}');`);
+    assert.equal(t(), '1');
+    assert.equal(t(), '0', 'a second test within a minute sends nothing');
+    sql(db, 'old.sql', `update public.lw_push_subscriptions set last_test = now() - interval '2 minutes';`);
+    assert.equal(t(), '1');
+    sql(db, 'auth.sql', `set role authenticated; set request.jwt.claim.sub = '${A}';
+do $t$ begin
+  begin perform * from public.lw_push_test_targets('${B}'); raise exception 'FAIL app could call'; exception when insufficient_privilege then raise notice 'ok'; end;
+end $t$;`);
+  });
+});

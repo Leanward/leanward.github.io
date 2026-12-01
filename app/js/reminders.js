@@ -15,6 +15,8 @@
     weigh: { title: 'Leanward', body: 'Morning weigh-in? Before breakfast is best.' },
     checkin: { title: 'Leanward', body: 'Your weekly check-in is ready.' }
   };
+  // The "Send a test" buttons in Settings › Reminders.
+  var TEST_TEXT = { title: 'Leanward', body: 'Test reminder: reminders reach this phone.' };
   var TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
   /** The saved settings with defaults filled in: { log: {on, time}, weigh: {on, time, days|null}, checkin: {on} }. */
@@ -141,10 +143,47 @@
     touch: function () {
       return current().then(function (sub) { return sub ? rpc('lw_push_touch', { p_endpoint: sub.endpoint, p_tz: tz() }) : 'none'; });
     },
-    resume: function () { return rpc('lw_push_resume', {}); }
+    resume: function () { return rpc('lw_push_resume', {}); },
+    /** Shows a notification straight from this phone: does iOS display Leanward's notifications at all? */
+    localTest: function () {
+      return root.navigator.serviceWorker.ready.then(function (reg) {
+        return reg.showNotification(TEST_TEXT.title, { body: TEST_TEXT.body + ' (from this phone)', tag: 'lw-test-local', icon: 'icons/icon-192.png' });
+      });
+    },
+    /**
+     * Asks the server to send a test reminder to this person's phones now, through Apple, like a real one.
+     * Resolves { phones, sent, gone, failed, statuses } (statuses: what Apple's service answered).
+     */
+    serverTest: function () {
+      var c = root.LW.cloud.client();
+      if (!c) return Promise.reject(new Error('Leanward can\'t reach the server. Check your connection.'));
+      return c.functions.invoke('lw-reminders', { body: { test: true } }).then(function (res) {
+        if (!res.error) return res.data;
+        var ctx = res.error.context;
+        return (ctx && ctx.json ? ctx.json().catch(function () { return {}; }) : Promise.resolve({})).then(function (b) {
+          throw new Error(b.error || (ctx && ctx.status === 404 ? 'The server needs the updated reminders sender (README, Reminders).' : res.error.message || 'The test didn\'t start.'));
+        });
+      });
+    },
+    /** Which version of the offline helper (sw.js) is running, and whether its reminder words loaded. */
+    helper: function () {
+      var sw = root.navigator.serviceWorker;
+      if (!sw) return Promise.resolve(null);
+      return sw.getRegistration().then(function (reg) {
+        var w = reg && (reg.active || reg.waiting || reg.installing);
+        if (!w) return null;
+        return new Promise(function (resolve) {
+          var done = function (v) { sw.removeEventListener('message', on); clearTimeout(t); resolve(v); };
+          var on = function (e) { if (e.data && e.data.lwPong) done({ version: String(e.data.lwPong).replace(/^leanward-/, ''), shared: !!e.data.shared, state: w.state }); };
+          var t = setTimeout(function () { done({ version: null, state: w.state }); }, 2000);
+          sw.addEventListener('message', on);
+          w.postMessage({ lwPing: true });
+        });
+      });
+    }
   };
 
-  var api = { KINDS: KINDS, TEXT: TEXT, DEFAULT_TIME: DEFAULT_TIME, CHECKIN_TIME: CHECKIN_TIME, normalize: normalize, anyOn: anyOn, times: times, niceTime: niceTime, summary: summary, status: status, openFrom: openFrom, push: push };
+  var api = { KINDS: KINDS, TEXT: TEXT, TEST_TEXT: TEST_TEXT, DEFAULT_TIME: DEFAULT_TIME, CHECKIN_TIME: CHECKIN_TIME, normalize: normalize, anyOn: anyOn, times: times, niceTime: niceTime, summary: summary, status: status, openFrom: openFrom, push: push };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else { root.LW = root.LW || {}; root.LW.reminders = api; }
 })(this);

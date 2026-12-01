@@ -53,6 +53,7 @@ Merging to `main` runs the tests, then publishes to GitHub Pages. Leanward has *
    - **Secrets:** Supabase → Edge Functions → **Secrets**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` plus a support address Apple can contact) and `CRON_SECRET` (a long random string, e.g. from `node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"`).
    - **Deploy the sender:** in `app/`, `npx supabase login`, then `npx supabase functions deploy lw-reminders --project-ref anxpwqbakjqnglqgccfo --no-verify-jwt`. (`--no-verify-jwt` is right: the function checks `CRON_SECRET` itself and answers 404 to anyone else.) Or, in the dashboard: Edge Functions → Deploy a new function → Via editor, name `lw-reminders`, add both files from `supabase/functions/lw-reminders/`, and turn off "Verify JWT".
    - **Schedule it:** Database → Extensions → turn on **pg_cron** and **pg_net**. Then SQL Editor: paste `supabase/reminders-cron.sql`, put your `CRON_SECRET` where it says, and click **Run**.
+   - **After changes to `supabase/functions/lw-reminders/`** (e.g. v0.33.2): run the deploy command again. Your secrets and the schedule stay as they are.
    - **Check:** Edge Functions → lw-reminders → Logs shows a line like `{"due":0,"sent":0,"gone":0,"failed":0}` every 15 minutes. On the iPhone, open Leanward **from the Home Screen**, turn on a reminder for the next quarter hour, and lock the phone.
 
 ## Layout

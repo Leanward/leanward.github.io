@@ -3,7 +3,7 @@
  * This worker only ever creates or deletes caches whose names start with "leanward-", so it can't
  * disturb anything else that might share the origin (e.g. during the move off kevo00012.github.io).
  */
-var CACHE = 'leanward-0.33.1';
+var CACHE = 'leanward-0.33.2';
 var PREFIX = 'leanward-';
 var SHELL = [
   './',
@@ -95,15 +95,27 @@ self.addEventListener('fetch', function (event) {
 
 /* ---------- reminders (ACC-5) ----------
  * A push holds only which reminder it is ({"t":"log"}); the words are fixed in js/reminders.js, so the
- * lock screen never shows a number, food or weight. iOS needs every push to show a notification. */
-importScripts('js/reminders.js');
+ * lock screen never shows a number, food or weight. iOS needs every push to show a notification, so
+ * nothing here may stop that: if the shared file didn't load, the words below are used instead. */
+try { importScripts('js/reminders.js'); } catch (e) { /* the fallback words below still work */ }
+var FALLBACK_TEXT = {
+  log: { title: 'Leanward', body: 'Time to log today\'s meals?' },
+  weigh: { title: 'Leanward', body: 'Morning weigh-in? Before breakfast is best.' },
+  checkin: { title: 'Leanward', body: 'Your weekly check-in is ready.' },
+  test: { title: 'Leanward', body: 'Test reminder: reminders reach this phone.' }
+};
+function reminderText(kind) {
+  var R = self.LW && self.LW.reminders, t = R && (kind === 'test' ? R.TEST_TEXT : R.TEXT[kind]);
+  return t || FALLBACK_TEXT[kind] || null;
+}
 
 self.addEventListener('push', function (event) {
-  var R = self.LW.reminders, kind = null;
+  var kind = null;
   try { kind = event.data ? event.data.json().t : null; } catch (e) { kind = null; }
-  var text = R.TEXT[kind] || { title: 'Leanward', body: 'Open Leanward' };
+  var text = reminderText(kind) || { title: 'Leanward', body: 'Open Leanward' };
+  var openable = kind === 'log' || kind === 'weigh' || kind === 'checkin';
   event.waitUntil(self.registration.showNotification(text.title, {
-    body: text.body, tag: 'lw-' + (kind || 'other'), icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { open: R.TEXT[kind] ? kind : null }
+    body: text.body, tag: 'lw-' + (kind || 'other'), icon: 'icons/icon-192.png', data: { open: openable ? kind : null }
   }));
 });
 
@@ -117,4 +129,11 @@ self.addEventListener('notificationclick', function (event) {
     if (win) return win.focus().then(function (c) { (c || win).postMessage({ lwOpen: open }); });
     return self.clients.openWindow(url);
   }));
+});
+
+// The app asks which version of this file is running (Profile › About, and the Reminders tests).
+self.addEventListener('message', function (event) {
+  if (event.data && event.data.lwPing && event.source) {
+    event.source.postMessage({ lwPong: CACHE, shared: !!(self.LW && self.LW.reminders) });
+  }
 });

@@ -92,7 +92,8 @@ export async function vapidHeader(o) {
 
 /**
  * Sends one push. sub: { endpoint, p256dh, auth }; vapid: { subject, publicKey, privateKey }.
- * Resolves to the push service's HTTP status (201 = accepted; 404/410 = the subscription is gone).
+ * Resolves to the push service's HTTP status (201 = accepted; 404/410 = the subscription is gone),
+ * or with opts.withReason to { status, reason } (the service's explanation when it refuses).
  */
 export async function send(sub, payload, vapid, opts = {}) {
   const body = await encrypt({ p256dh: sub.p256dh, auth: sub.auth, payload });
@@ -107,5 +108,9 @@ export async function send(sub, payload, vapid, opts = {}) {
     },
     body
   });
-  return res.status;
+  if (!opts.withReason) return res.status;
+  // Apple and the other push services say why they refused in a short body, e.g. {"reason":"BadJwtToken"}.
+  let reason = '';
+  if (res.status >= 300 && typeof res.text === 'function') { try { reason = (await res.text()).slice(0, 200); } catch (_e) { reason = ''; } }
+  return { status: res.status, reason };
 }
