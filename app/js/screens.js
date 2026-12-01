@@ -277,6 +277,7 @@
 
     function save() {
       var a = S.ob.a;
+      if (S.ob.manual && S.ob.manual.kcal != null && !(S.ob.manual.kcal > 0)) { ctx.toast('Calories must be above 0, or clear the box to use the calculated number'); return Promise.resolve(); }
       S.ob.saving = true; ctx.render();
       var res = S.ob.mode === 'new'
         ? M.startPhase({ now: new Date().toISOString(), today: today(), profile: calcProfile(a), currentPhase: M.currentPhase(S.rows.phases), currentGoal: currentGoal(), goal: a.goal, phase: a.phase, rate: a.rate == null ? undefined : a.rate, manual: S.ob.manual })
@@ -921,6 +922,7 @@
     function saveTargets(reset) {
       var sh = S.sheet, ph = M.currentPhase(S.rows.phases);
       if (!reset && (sh.kcal == null || sh.proteinG == null || sh.fatG == null)) { ctx.toast('Fill in calories, protein and fat'); return; }
+      if (!reset && !(sh.kcal > 0)) { ctx.toast('Calories must be above 0'); return; }
       var from = core.addDays(today(), sh.when === '1' ? 1 : 0);
       var r = M.editTargets({ now: new Date().toISOString(), phase: ph, profile: profileNow(), from: from, manual: reset ? null : { kcal: sh.kcal, proteinG: sh.proteinG, fatG: sh.fatG } });
       ctx.save(r.rows).then(function () { S.sheet = false; ctx.toast(reset ? 'Back to the calculated targets' : 'New targets saved'); ctx.render(); });

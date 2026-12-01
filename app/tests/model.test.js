@@ -200,3 +200,16 @@ test('goal range: past the goal in the phase direction counts as reached', () =>
   assert.equal(M.goalRange(Object.assign({ phaseType: 'bulk' }, o, { goalKg: 87 })).state, 'reached');   // trend above a bulk's goal
   assert.notEqual(M.goalRange(Object.assign({ phaseType: 'cut' }, o, { goalKg: 85 })).state, 'reached');
 });
+
+test('a calorie box holding 0 or less shows the calculated calories with a note, instead of stopping (error report, v0.18.2)', () => {
+  const calcd = M.preview(M.profileOf(alex), { phase: 'cut', rate: 0.5 }, '2026-11-03').final.kcal;
+  for (const k of [0, -5]) {
+    const pv = M.preview(M.profileOf(alex), { phase: 'cut', rate: 0.5 }, '2026-11-03', { kcal: k });
+    assert.equal(pv.final.kcal, calcd);
+    assert.ok(pv.warnings.some((w) => w.id === 'kcal-not-positive'));
+  }
+  // With protein typed too, the protein still applies.
+  const pv = M.preview(M.profileOf(alex), { phase: 'cut', rate: 0.5 }, '2026-11-03', { kcal: 0, proteinG: 150 });
+  assert.equal(pv.final.proteinG, 150);
+  assert.equal(pv.final.kcal, calcd);
+});
