@@ -254,6 +254,8 @@ Each milestone has an **exit criteria** list. A milestone is done when every ite
 
 **Status (2026-11-25, reminders built, v0.33):** ACC-5 reminders (PRD v1.26): settings sheet, Web Push from a Supabase Edge Function on a 15-minute pg_cron schedule, skip rules and the 14-day pause in SQL, deep links from a tapped reminder. Tested on a throwaway PostgreSQL and checked in Chromium with a stand-in push service. **Owner steps:** README "Reminders" (keys, secrets, deploy, schedule), then `VAPID_PUBLIC_KEY` in `js/config.js`. **Not yet verified:** a real push to an iPhone.
 
+**Status (2026-12-01, v0.33.1):** owner set up the server (schema, VAPID and cron secrets, `lw-reminders` deployed, pg_cron every 15 minutes; first scheduled call returned 200). The public key is in `js/config.js`, so the Reminders setting is live. **Next:** a real push to the owner's iPhone.
+
 **Exit criteria:** export round-trips (every entity present in the files); deleting an account removes every Leanward row for that user (verified by query); all P0 requirements in PRD §6 are implemented.
 
 ### M8 — Hardening and beta

@@ -80,3 +80,11 @@ test('the service worker shows a notification for every push, with the fixed wor
     })
     .then(() => assert.deepEqual(shown[3], ['open', 'https://leanward.example/?open=weigh']));
 });
+
+test('the VAPID public key in config.js, when set, is a valid P-256 public key', () => {
+  const k = require('../js/config.js').VAPID_PUBLIC_KEY;
+  if (!k) return;
+  const b = Buffer.from(k, 'base64url');
+  assert.equal(b.length, 65); assert.equal(b[0], 4);
+  require('crypto').createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b.subarray(1, 33).toString('base64url'), y: b.subarray(33).toString('base64url') } });
+});
