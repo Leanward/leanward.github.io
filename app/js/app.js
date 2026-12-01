@@ -522,7 +522,7 @@
       }).then(function (r) {
         var st = (r.statuses || []).join(', ');
         d.server = !r.phones ? 'Nothing sent: either a test went in the last minute (wait a minute and try again), or the server has no phone saved for you (turn a reminder on, tap Save, then try again).'
-          : r.sent ? 'Sent two tests to ' + r.sent + ' phone' + (r.sent === 1 ? '' : 's') + ' (Apple: ' + st + '). Lock the phone now. A says "Open Leanward"; B says "Test reminder". Note which ones appear.'
+          : r.sent ? 'Sent to ' + r.sent + ' phone' + (r.sent === 1 ? '' : 's') + ' and Apple accepted it (' + st + '). Lock the phone now: "Test reminder" should appear within a minute.'
           : r.gone ? 'Apple says this phone\'s sign-up is no longer valid (' + st + '). Turn reminders off, Save, then on again and Save.'
           : 'Apple didn\'t accept it (' + (st || 'no answer') + ').' + (r.detail ? ' ' + r.detail : '');
       }).catch(function (e) { d.server = 'The test didn\'t go: ' + ((e && e.message) || 'try again') + (/\.$/.test((e && e.message) || '') ? '' : '.'); })

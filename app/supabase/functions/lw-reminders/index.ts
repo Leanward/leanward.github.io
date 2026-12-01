@@ -32,13 +32,13 @@ function vapid() {
   return { subject: env('VAPID_SUBJECT'), publicKey: env('VAPID_PUBLIC_KEY'), privateKey: env('VAPID_PRIVATE_KEY') };
 }
 // Sends to each phone, a few at a time; counts only, plus the push service's short reasons for refusals.
-async function sendAll(list: (Sub & { kind: string | null })[]) {
+async function sendAll(list: (Sub & { kind: string })[]) {
   const v = vapid(), gone: string[] = [], statuses: number[] = [], reasons: string[] = [];
   let sent = 0, failed = 0;
   for (let i = 0; i < list.length; i += 20) {
     await Promise.all(list.slice(i, i + 20).map(async (d) => {
       try {
-        const r = await send(d, d.kind == null ? null : JSON.stringify({ t: d.kind }), v, { withReason: true }) as { status: number; reason: string };
+        const r = await send(d, JSON.stringify({ t: d.kind }), v, { withReason: true }) as { status: number; reason: string };
         statuses.push(r.status);
         if (r.status === 404 || r.status === 410) gone.push(d.endpoint);
         else if (r.status >= 200 && r.status < 300) sent++;
@@ -85,12 +85,8 @@ Deno.serve(async (req) => {
       if (!user || !user.id) return Response.json({ error: 'Sign in again, then try the test.' }, { status: 401, headers: h });
       const phones: Sub[] = await rpc('lw_push_test_targets', { p_user: user.id });
       if (!phones.length) return Response.json({ phones: 0, sent: 0, gone: 0, failed: 0, statuses: [], note: 'none saved, or tested in the last minute' }, { headers: h });
-      // Two pushes: A with no contents (nothing for the phone to decrypt), then B, the normal encrypted test.
-      // If only A shows, the encryption is the problem; if neither, delivery to the phone is.
-      const a = await sendAll(phones.map((p) => ({ ...p, kind: null })));
-      await new Promise((ok) => setTimeout(ok, 4000));
       const r = await sendAll(phones.map((p) => ({ ...p, kind: 'test' })));
-      return Response.json({ phones: phones.length, ...r, statuses: a.statuses.concat(r.statuses), detail: a.reasons.concat(r.reasons).join(' ') }, { headers: h });
+      return Response.json({ phones: phones.length, ...r, detail: r.reasons.join(' ') }, { headers: h });
     }
   }
   return new Response('Not found', { status: 404, headers: h });
