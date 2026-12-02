@@ -26,6 +26,8 @@ node --test
 
 The tests cover the calculation engine (hand-worked examples), the sync rules, error-report masking and queueing, the offline cache list and version, namespacing of storage and caches, and a check that no secret keys are committed. `tests/rls.test.js` starts a throwaway PostgreSQL, applies `supabase/schema.sql` twice and checks every row level security rule; it's skipped if PostgreSQL isn't installed (GitHub's runners have it). GitHub Actions runs everything on every push and pull request.
 
+**Screen tests** (`tests/browser/`) open the app in Chromium with a stand-in Supabase (no network, no real account) and check every tab and Settings sheet, reminders, food search, start-up and the offline helper. They need Playwright: `npm install --no-save playwright` and `npx playwright install chromium` in `app/`; without it they're skipped, and `LW_BROWSER=off` skips them on purpose. GitHub Actions runs them in their own job (`browser`), and a failure blocks the deploy. Run only them with `node --test tests/browser/*.test.js`.
+
 ## Deploy
 
 Merging to `main` runs the tests, then publishes to GitHub Pages. Leanward has **its own origin** (decisions 2026-11-02): the repo is `Leanward/leanward.github.io`, so the app is at **https://leanward.github.io/** (prototype at `/prototype/`). The app only uses relative paths, so the move needs no code change.
