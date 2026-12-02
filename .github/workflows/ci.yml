@@ -21,11 +21,32 @@ jobs:
           node-version: 20
       - name: Run tests
         working-directory: app
+        # The screen tests (tests/browser) skip here; the browser job runs them.
         run: node --test
+
+  # Screen tests in Chromium (app/tests/browser): the app with a stand-in Supabase, every tab and sheet,
+  # reminders, food search, start-up and the offline helper. A failure here blocks the deploy.
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright and Chromium (CI only; the app itself has no dependencies)
+        working-directory: app
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Run screen tests
+        working-directory: app
+        env:
+          LW_BROWSER: required
+        run: node --test tests/browser/*.test.js
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, browser]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -41,7 +62,7 @@ jobs:
       - name: Assemble the site (app files only, plus the prototype)
         run: |
           mkdir -p _site/prototype
-          cp -r app/index.html app/privacy.html app/manifest.webmanifest app/sw.js app/css app/js app/fonts app/icons _site/
+          cp -r app/index.html app/privacy.html app/terms.html app/manifest.webmanifest app/sw.js app/css app/js app/fonts app/icons _site/
           cp prototype/app/index.html _site/prototype/index.html
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5

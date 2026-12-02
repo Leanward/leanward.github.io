@@ -102,3 +102,17 @@ test('Content-Security-Policy: scripts from this site only; network only to the 
   assert.ok(!/<script>/.test(html) && !/ on[a-z]+="/.test(html), 'no inline scripts or handlers for the CSP to block');
   for (const p of ['privacy.html', 'terms.html']) assert.match(fs.readFileSync(path.join(__dirname, '..', p), 'utf8'), /script-src 'none'/);
 });
+
+test('the deploy publishes every file the offline helper caches and every page the app links to', () => {
+  // Since v0.2x terms.html was cached by sw.js but never published, so every helper update failed on the
+  // live site and phones kept a November copy without the reminders code (found 2026-12-02).
+  const ci = fs.readFileSync(path.join(ROOT, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  const line = ci.match(/cp -r (app\/[^\n]+) _site\//);
+  assert.ok(line, 'the deploy step copies app files with cp -r');
+  const copied = line[1].split(/\s+/).map((x) => x.replace(/^app\//, ''));
+  const published = (f) => copied.some((c) => f === c || f.startsWith(c + '/'));
+  shell.filter((f) => f !== './').forEach((f) => assert.ok(published(f), `${f} is cached by sw.js but the deploy doesn't publish it`));
+  const linked = [...read('js/app.js').matchAll(/href="([a-z]+\.html)"/g)].map((m) => m[1]);
+  assert.ok(linked.length >= 2);
+  linked.forEach((f) => assert.ok(published(f), `${f} is linked from the app but the deploy doesn't publish it`));
+});
