@@ -230,9 +230,15 @@ create table if not exists public.lw_diary_entries (
   fat_g       numeric(6, 1) check (fat_g >= 0),
   alcohol_g   numeric(6, 1) check (alcohol_g >= 0),
   nutrients   jsonb not null default '{}'::jsonb check (pg_column_size(nutrients) < 16384),
-  logged_via  text not null check (logged_via in ('search', 'recent', 'barcode', 'quick', 'meal', 'copy', 'ai')),
+  logged_via  text not null check (logged_via in ('search', 'recent', 'barcode', 'quick', 'meal', 'copy', 'ai', 'paste')),
   primary key (user_id, id)
 );
+
+-- LOG-16 (v0.35): "paste" joins the ways a food can be logged. Re-running this file updates a database
+-- made before it (the table above already exists, so its new check alone wouldn't apply).
+alter table public.lw_diary_entries drop constraint if exists lw_diary_entries_logged_via_check;
+alter table public.lw_diary_entries add constraint lw_diary_entries_logged_via_check
+  check (logged_via in ('search', 'recent', 'barcode', 'quick', 'meal', 'copy', 'ai', 'paste'));
 
 -- Weight: each weigh-in (MEA-1). `date` is the user's local day, used for "first weigh-in of the day".
 create table if not exists public.lw_weights (
@@ -436,7 +442,8 @@ select
   (select count(*) from recent where logged_via = 'meal') as via_meal,
   (select count(*) from recent where logged_via = 'copy') as via_copy,
   (select round(1000.0 * (select count(*) from public.lw_food_reports where not deleted)
-     / nullif((select count(*) from public.lw_diary_entries where not deleted), 0), 1)) as reports_per_1000;
+     / nullif((select count(*) from public.lw_diary_entries where not deleted), 0), 1)) as reports_per_1000,
+  (select count(*) from recent where logged_via = 'paste') as via_paste;   -- new columns go last: a view can only grow at the end
 revoke all on public.lw_metrics from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------

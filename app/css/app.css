@@ -568,3 +568,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(va
 /* Weeks 1–3: progress toward the first read on Today's Intelligence card. */
 .firstread { display: grid; gap: 5px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .firstread .frrow { display: flex; justify-content: space-between; margin-top: 4px; }
+
+/* Paste a list (LOG-16) */
+#paste-text { width: 100%; box-sizing: border-box; resize: vertical; }
+.pasterow { display: grid; gap: 6px; }
+.pasterow.skipped { opacity: .6; }
+.pasterow .pamt { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.pasterow .pamt span { white-space: nowrap; }
