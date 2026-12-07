@@ -10,7 +10,7 @@
    * no saved copy of that file yet), say so with a Reload button instead of stopping on a blank screen.
    * Seen once in an error report (v0.25.1: screens.js missing at start-up). */
   var NEEDED = ['config', 'theme', 'errors', 'sync', 'db', 'cloud', 'calc', 'model', 'screens', 'gtin', 'foods', 'diary', 'library', 'recipe',
-    'review', 'ui', 'diaryui', 'measure', 'prforge', 'maint', 'checkin', 'phaseend', 'reminders', 'home', 'progressui', 'foodui'];
+    'review', 'ui', 'diaryui', 'measure', 'prforge', 'maint', 'checkin', 'phaseend', 'reminders', 'home', 'progressui', 'paste', 'foodui'];
   var missing = NEEDED.filter(function (k) { return !(root.LW && root.LW[k]); });
   if (missing.length || !root.supabase) {
     var box = root.document.getElementById('app');

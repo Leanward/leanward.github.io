@@ -52,7 +52,7 @@ end $t$;`);
     // A (the only cut) weighed in on 8 days in 28 → 2.0 a week
     // entries in 28 days: A 5 + B 1 + C 1 = 7; reports: 1 per 8 entries all time = 125.0 per 1,000
     assert.deepEqual(m, { users: 3, active_7d: 2, d7_eligible: 2, d7_kept: 1, d30_eligible: 1, d30_kept: 1, logged_days_28d: 5, two_meal_days_28d: 1,
-      weighins_per_week_28d: 2.0, entries_28d: 7, via_search: 3, via_recent: 1, via_barcode: 1, via_quick: 1, via_meal: 1, via_copy: 0, reports_per_1000: 125.0 });
+      weighins_per_week_28d: 2.0, entries_28d: 7, via_search: 3, via_recent: 1, via_barcode: 1, via_quick: 1, via_meal: 1, via_copy: 0, reports_per_1000: 125.0, via_paste: 0 });
     assert.equal((r.stderr.match(/ok:/g) || []).length, 2, r.stderr);
   });
 });

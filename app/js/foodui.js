@@ -1,13 +1,14 @@
 /* Leanward — the add sheet: Recent and Frequent (LOG-2), Find a food (LOG-3), your own foods
  * (LOG-8, FDB-5), recipes (LOG-15), saved meals (LOG-9), Quick add (LOG-7), food detail with amount, unit and meal
  * (NUT-5, LOG-5, FDB-1/3/5) and barcode scanning with "Create this food" (LOG-4).
+ * Paste a list (LOG-16): a pasted list of foods and amounts, matched and reviewed before logging.
  * Opened from the global + button or a Diary slot's +. Opens on your usual meal and the foods most often logged at that meal (HOM-3). Logging writes a diary entry (js/diary.js).
  * Barcode scanning uses ZXing (js/vendor/zxing.min.js, Apache-2.0), loaded the first time you scan.
  */
 (function (root) {
   'use strict';
 
-  var FD = root.LW.foods, DY = root.LW.diary, L = root.LW.library, RC = root.LW.recipe, fmt = root.LW.calc.core.fmt, doc = root.document;
+  var FD = root.LW.foods, DY = root.LW.diary, L = root.LW.library, RC = root.LW.recipe, P = root.LW.paste, fmt = root.LW.calc.core.fmt, doc = root.document;
 
   var NUTRIENTS = DY.NUTRIENTS;   // id, label, unit, group (js/diary.js)
   var ISSUES = [['wrong-nutrients', 'Wrong nutrients'], ['wrong-serving', 'Wrong serving size'], ['wrong-name', 'Wrong name or brand'], ['duplicate', 'Duplicate'], ['other', 'Something else']];
@@ -125,7 +126,7 @@
       if (a.tab === 'quick') return wrap('Quick add', '<div class="row"><h2>Add to ' + esc(where()) + '</h2></div>' + tabs + quickHtml(), ' tall');
       if (a.tab === 'meals') return wrap('Saved meals', '<div class="row"><h2>Add to ' + esc(where()) + '</h2></div>' + tabs + mealsHtml(), ' tall');
       return wrap('Find a food',
-        '<div class="row"><h2>Add to ' + esc(where()) + '</h2><button type="button" class="btn sm" data-a="scan">Scan barcode</button></div>' + tabs +
+        '<div class="row"><h2>Add to ' + esc(where()) + '</h2><span class="row" style="gap:6px"><button type="button" class="btn ghost sm" data-a="pasteopen">Paste a list</button><button type="button" class="btn sm" data-a="scan">Scan barcode</button></span></div>' + tabs +
         '<input type="search" id="fd-q" placeholder="' + esc(SEARCH_HINT[a.slot] || SEARCH_HINT.food) + '" value="' + esc(a.q) + '" autocomplete="off" aria-label="Search foods" enterkeyhint="search">' +
         (online ? '' : '<p class="small warn">You\'re offline. Search needs a connection; your recent foods below still work.</p>') +
         '<div id="fd-results">' + (a.q.trim().length < 2 ? recentHtml() : resultsHtml()) + '</div>', ' tall');
@@ -402,6 +403,113 @@
     function setMsg(m) { if (S.sheet) S.sheet.msg = m; var el = doc.getElementById('fd-scanmsg'); if (el) el.textContent = m; }
     function stopCamera() { try { if (reader) reader.reset(); } catch (e) { /* already stopped */ } reader = null; }
 
+    /* ---------- Paste a list (LOG-16) ----------
+     * Step 1: a text box. Step 2: every line matched like a search and shown for review; nothing is logged
+     * until Log all. The pasted text stays on the phone; each line's food name is searched as if typed. */
+    var fullFoods = {};
+    function fullFood(f) {
+      // Catalog search rows lack servings and nutrients: load the full food once (Open Food Facts and your own foods are whole).
+      if (!f || f.source === 'off' || f.source === 'custom' || /^custom:/.test(String(f.id)) || f.servings && f.nutrients && Object.keys(f.nutrients).length) return Promise.resolve(f);
+      if (fullFoods[f.id]) return Promise.resolve(fullFoods[f.id]);
+      return FD.get(f.id).then(function (x) { if (x) fullFoods[f.id] = x; return x || f; }, function () { return f; });
+    }
+    function pasteRow(line) { return { text: line.text, name: line.name, amount: line.amount, opts: [], pick: null, food: null, qty: null, unitIdx: 0, status: 'matching' }; }
+    /** Puts a food on a row, with the pasted amount in the food's own unit, or grams to fill in. */
+    function pastePick(row, i) {
+      row.pick = i; row.open = false;
+      if (i < 0) { row.food = null; return Promise.resolve(); }
+      var picked = row.opts[i];
+      return fullFood(picked).then(function (f) {
+        if (row.opts[row.pick] !== picked) return;
+        row.food = f;
+        var a = P.amountFor(f, row.amount), labels = DY.unitsFor(f).map(function (u) { return u.label; });
+        if (a) { row.qty = a.qty; row.unitIdx = a.unitIdx; row.need = false; }
+        else { row.unitIdx = Math.max(0, labels.indexOf(f.per === 'ml' ? 'ml' : 'g')); row.qty = null; row.need = true; }
+      });
+    }
+    function pasteMatch(sh, row) {
+      row.status = 'matching';
+      var seen = {}, opts = [], add = function (f) { if (f && !seen[f.id]) { seen[f.id] = 1; opts.push(f); } };
+      DY.matchLogged(S.rows.diary, row.name, 3).forEach(function (e) { add(DY.foodOfEntry(e)); });
+      L.matchCustom(S.rows.customs, row.name).slice(0, 3).forEach(add);
+      var online = root.navigator.onLine !== false;
+      return (online ? FD.search(row.name, 6).catch(function () { return []; }) : Promise.resolve([])).then(function (rows) {
+        (rows || []).forEach(add);
+        row.opts = opts.slice(0, 8);
+        row.status = row.opts.length ? 'done' : 'none';
+        return row.opts.length ? pastePick(row, 0) : null;
+      }).then(function () { if (S.sheet === sh) ctx.render(); });
+    }
+    function pasteMatchAll(sh) {
+      var queue = sh.rows.slice(), running = 0;
+      return new Promise(function (resolve) {
+        function next() {
+          if (!queue.length && !running) return resolve();
+          while (running < 3 && queue.length) {
+            running++;
+            pasteMatch(sh, queue.shift()).catch(function () { return null; }).then(function () { running--; next(); });
+          }
+        }
+        next();
+      });
+    }
+    function rowReady(r) { return r.pick != null && r.pick >= 0 && r.food && r.qty > 0; }
+    function rowAmounts(r) { var u = DY.unitsFor(r.food)[r.unitIdx || 0]; return DY.amountsFor(r.food, r.qty * u.g); }
+    function pasteTotals(sh) {
+      var t = { kcal: 0, protein_g: 0, n: 0 };
+      sh.rows.forEach(function (r) { if (rowReady(r)) { var a = rowAmounts(r); t.kcal += a.kcal; t.protein_g += a.protein_g; t.n++; } });
+      return t;
+    }
+    function pasteRowHtml(r, i) {
+      var head = '<span class="small muted">' + esc(r.text) + '</span>';
+      if (r.status === 'matching') return '<div class="card pasterow">' + head + '<p class="small muted">Finding a match…</p></div>';
+      if (r.pick === -1) return '<div class="card pasterow skipped">' + head + '<div class="row"><span class="small">Skipped</span><button type="button" class="link" data-a="pasteunskip" data-v="' + i + '">Undo</button></div></div>';
+      var f = r.food, body;
+      if (!f) {
+        body = '<p class="small"><b>Not found.</b> <span class="muted">Try Open Food Facts, or create it from the label.</span></p>';
+      } else {
+        var units = DY.unitsFor(f), b = FD.badge(f), kc = rowReady(r) ? fmt(rowAmounts(r).kcal) + ' kcal' : '';
+        body = '<div class="row"><span><b>' + esc(DY.calmName(f.name)) + '</b>' + (f.brand ? ' <span class="small muted">' + esc(f.brand) + '</span>' : '') + '</span><span class="badge ' + b.kind + '">' + b.text + '</span></div>' +
+          '<div class="pamt"><input type="number" inputmode="decimal" step="any" data-pq="' + i + '" aria-label="Amount for ' + esc(r.name) + '" value="' + (r.qty == null ? '' : r.qty) + '" placeholder="Amount">' +
+          '<select data-pu="' + i + '" aria-label="Unit">' + units.map(function (u, k) { return '<option value="' + k + '"' + (k === (r.unitIdx || 0) ? ' selected' : '') + '>' + esc(u.label) + '</option>'; }).join('') + '</select>' +
+          '<span class="small" id="pk-' + i + '">' + kc + '</span></div>' +
+          (r.need ? '<p class="small warn">' + (r.amount ? 'Enter this amount in ' + esc(units[r.unitIdx || 0].label) + ' (this food has no "' + esc(r.amount.unit === 'count' ? 'each' : r.amount.unit) + '").' : 'How much? Enter an amount.') + '</p>' : '');
+      }
+      var others = r.open ? '<div class="list">' + r.opts.map(function (o, k) {
+        return '<button type="button" class="item food" data-a="pastepick" data-v="' + i + ':' + k + '" aria-pressed="' + (k === r.pick) + '"><span><span class="t">' + esc(DY.calmName(o.name)) + '</span><span class="s">' + (o.brand ? esc(o.brand) + ' · ' : '') + fmt(Number(o.kcal)) + ' kcal per 100 ' + (o.per === 'ml' ? 'ml' : 'g') + '</span></span><span class="badge ' + FD.badge(o).kind + '">' + FD.badge(o).text + '</span></button>';
+      }).join('') + '</div>' +
+        (r.online === 'loading' ? '<p class="small muted">Searching Open Food Facts…</p>' : r.online === 'none' ? '<p class="small muted">Open Food Facts has nothing for "' + esc(r.name) + '" either.</p>' : r.online === 'error' ? '<p class="small warn">Open Food Facts didn\'t answer. Try again.</p>' : '') +
+        '<div class="actions"><button type="button" class="btn ghost sm" data-a="pasteonline" data-v="' + i + '">Search online</button><button type="button" class="btn ghost sm" data-a="pastecreate" data-v="' + i + '">Create a food</button><button type="button" class="btn ghost sm" data-a="pasteskip" data-v="' + i + '">Skip this line</button></div>' : '';
+      var change = '<button type="button" class="link" data-a="pastechange" data-v="' + i + '">' + (r.open ? 'Done' : f ? 'Change' : 'Options') + '</button>';
+      return '<div class="card pasterow">' + '<div class="row">' + head + change + '</div>' + body + others + '</div>';
+    }
+    function logLabel(n, of) { return n === of || !n ? 'Log all' : 'Log ' + n + ' of ' + of; }
+    function pasteView() {
+      var sh = S.sheet;
+      if (sh.step === 'input') {
+        return wrap('Paste a list', '<div class="row"><h2>Paste a list</h2><button type="button" class="btn ghost sm" data-a="pasteback">Back</button></div>' +
+          '<p class="small muted">Paste foods with amounts, one per line: a list from a chat, a recipe or a table. For example "Thin pizza crust 150 g". You\'ll check every match before anything is logged.</p>' +
+          '<textarea id="paste-text" rows="10" aria-label="Pasted list" placeholder="Thin pizza crust 150 g&#10;Pizza sauce 43 g&#10;Mozzarella cheese 50 g">' + esc(sh.text || '') + '</textarea>' +
+          (sh.error ? '<p class="small warn">' + esc(sh.error) + '</p>' : '') +
+          '<button type="button" class="btn block" data-a="pasteread">Read the list</button>' +
+          '<p class="small muted">The text stays on your phone. Each food name is searched as if you typed it.</p>', ' tall');
+      }
+      var t = pasteTotals(sh), waiting = sh.rows.some(function (r) { return r.status === 'matching'; });
+      var dishes = (sh.dishLines || []).map(function (d, k) {
+        return '<div class="row"><span class="small">Read as the dish\'s name: <b>' + esc(d.name) + '</b></span><button type="button" class="link" data-a="pastedishfood" data-v="' + k + '">Log it as a food instead</button></div>';
+      }).join('');
+      var included = sh.rows.filter(function (r) { return r.pick !== -1; }).length;
+      return wrap('Check the list', '<div class="row"><h2>Check the list</h2><button type="button" class="btn ghost sm" data-a="pasteedit">Edit the text</button></div>' +
+        dishes + (sh.truncated ? '<p class="small warn">Only the first ' + P.MAX_LINES + ' foods were read.</p>' : '') +
+        sh.rows.map(pasteRowHtml).join('') +
+        '<div class="card"><div class="row"><span class="small muted">' + t.n + ' of ' + included + ' ready' + (waiting ? ' · still matching…' : '') + '</span><b id="paste-total">' + fmt(t.kcal) + ' kcal · P ' + fmt(t.protein_g) + ' g</b></div></div>' +
+        slotChips(sh.slot) +
+        '<button type="button" class="opt" role="checkbox" data-a="pastemeal" aria-checked="' + !!sh.saveMeal + '"><b>Also save as a meal</b><span>Log it again in one tap from Meals.</span></button>' +
+        (sh.saveMeal ? '<div class="field"><label for="paste-meal">Meal name</label><input type="text" id="paste-meal" data-pm="1" maxlength="200" value="' + esc(sh.mealName || '') + '"></div>' : '') +
+        '<button type="button" class="btn block" data-a="pastelog" id="paste-log"' + (t.n ? '' : ' disabled') + '>' + logLabel(t.n, included) + '</button>' +
+        (t.n && t.n < included ? '<p class="small muted center">Lines without a food or an amount aren\'t logged.</p>' : ''), ' tall');
+    }
+
     /* ---------- wiring ---------- */
     /** Where new entries go: the sheet's slot and date, or by time of day today. */
     function logCtx() {
@@ -459,6 +567,57 @@
         catch (err) { ctx.toast(err.message); return; }
         ctx.save([['lw_diary_entries', e]]).then(function () { S.sheet = false; ctx.toast('Added to ' + ctx.slotLabel(e.slot)); ctx.render(); });
       },
+      pasteopen: function () { var a = S.sheet || {}, lc = logCtx(); S.sheet = { kind: 'paste', step: 'input', text: '', slot: a.slot || lc.slot, date: a.date || lc.date, rows: [] }; ctx.render(); var t = doc.getElementById('paste-text'); if (t) t.focus(); },
+      pasteback: function () { var sh = S.sheet; openAdd(sh.slot, sh.date); },
+      pasteedit: function () { S.sheet.step = 'input'; S.sheet.error = ''; ctx.render(); },
+      pasteread: function () {
+        var sh = S.sheet, box = doc.getElementById('paste-text');
+        sh.text = box ? box.value : sh.text || '';
+        var r = P.read(sh.text);
+        if (!r.lines.length) { sh.error = r.dishes.length ? 'Only a dish name was found. Paste its ingredients too, one per line.' : 'No foods found. Put one food per line, with its amount (e.g. "Oats 40 g").'; ctx.render(); return; }
+        sh.step = 'review'; sh.error = ''; sh.truncated = r.truncated;
+        sh.rows = r.lines.map(pasteRow);
+        sh.dishLines = r.dishLines;
+        sh.mealName = sh.mealName || r.dishes[0] || '';
+        ctx.render(); root.scrollTo(0, 0);
+        pasteMatchAll(sh).then(function () { if (S.sheet === sh) ctx.render(); });
+      },
+      pastechange: function (v) { var r = S.sheet.rows[Number(v)]; r.open = !r.open; ctx.render(); },
+      pastepick: function (v) { var sh = S.sheet, p = v.split(':'), r = sh.rows[Number(p[0])]; pastePick(r, Number(p[1])).then(function () { if (S.sheet === sh) ctx.render(); }); },
+      pasteskip: function (v) { var r = S.sheet.rows[Number(v)]; r.pick = -1; r.food = null; r.open = false; ctx.render(); },
+      pasteunskip: function (v) { var sh = S.sheet, r = sh.rows[Number(v)]; r.pick = null; if (r.opts.length) pastePick(r, 0).then(function () { if (S.sheet === sh) ctx.render(); }); else ctx.render(); },
+      pasteonline: function (v) {
+        var sh = S.sheet, r = sh.rows[Number(v)];
+        if (root.navigator.onLine === false) { ctx.toast('You\'re offline. Searching online needs a connection.'); return; }
+        r.online = 'loading'; ctx.render();
+        FD.offSearch(r.name).then(function (rows) {
+          var have = {}; r.opts.forEach(function (o) { have[o.id] = 1; });
+          var add = (rows || []).filter(function (o) { return !have[o.id]; }).slice(0, 6);
+          r.opts = r.opts.concat(add); r.online = add.length ? 'done' : 'none';
+          if (add.length && !r.food && r.pick !== -1) { r.status = 'done'; return pastePick(r, r.opts.length - add.length).then(function () { r.open = true; }); }
+        }, function () { r.online = 'error'; }).then(function () { if (S.sheet === sh) ctx.render(); });
+      },
+      pastecreate: function (v) { var i = Number(v), f = blankForm(); f.name = S.sheet.rows[i].name; openCustom(f, { fromPaste: i }); },
+      pastedishfood: function (v) {
+        var sh = S.sheet, k = Number(v), d = sh.dishLines[k], row = pasteRow(d);
+        sh.dishLines.splice(k, 1); sh.rows.unshift(row);
+        if (sh.mealName === d.name) sh.mealName = '';
+        ctx.render(); pasteMatch(sh, row);
+      },
+      pastemeal: function () { var sh = S.sheet; sh.saveMeal = !sh.saveMeal; if (sh.saveMeal && !sh.mealName) sh.mealName = 'Pasted meal'; ctx.render(); },
+      pastelog: function () {
+        var sh = S.sheet, ready = sh.rows.filter(rowReady), rows, meal = null;
+        if (!ready.length) { ctx.toast('Nothing ready to log yet'); return; }
+        var entries = ready.map(function (r) { return DY.entryFromFood({ food: r.food, qty: r.qty, unit: DY.unitsFor(r.food)[r.unitIdx || 0], date: sh.date, slot: sh.slot, via: 'paste' }); });
+        if (sh.saveMeal) { try { meal = L.mealFromEntries(sh.mealName, entries); } catch (e) { ctx.toast(e.message); return; } }
+        rows = entries.map(function (e) { return ['lw_diary_entries', e]; });
+        if (meal) rows.push(['lw_saved_meals', meal]);
+        ctx.save(rows).then(function () {
+          S.sheet = false;
+          ctx.toast('Added ' + entries.length + ' food' + (entries.length === 1 ? '' : 's') + ' to ' + ctx.slotLabel(sh.slot) + (meal ? ' · saved "' + meal.name + '"' : ''));
+          ctx.render();
+        }, function (e) { ctx.toast('Couldn\'t save: ' + (e && e.message)); });
+      },
       cfnew: function () { var q = S.sheet && S.sheet.kind === 'add' ? S.sheet.q.trim() : ''; var f = blankForm(); f.name = q; openCustom(f); },
       cfscan: function () { var s = S.sheet, f = blankForm(s.code); S.sheet = Object.assign({}, s, s.log); openCustom(f); },
       cfcopy: function () { var d = S.sheet, f = L.labelOf(d.food); f.id = null; openCustom(f, { copyOf: d.food.name + (d.food.brand ? ' · ' + d.food.brand : '') }); },
@@ -471,6 +630,14 @@
         try { row = L.fromLabel(form); } catch (e) { ctx.toast(e.message); return; }
         if (old) row = Object.assign({}, old, row);
         ctx.save([['lw_custom_foods', row]]).then(function () {
+          if (c.fromPaste != null && c.prev && c.prev.kind === 'paste') {
+            // Back to the pasted list, with the new food on the line it was made for.
+            var ps = c.prev, pr = ps.rows[c.fromPaste], cf = L.foodOfCustom(row);
+            pr.opts = [cf].concat(pr.opts.filter(function (o) { return o.id !== cf.id; })); pr.status = 'done';
+            S.sheet = ps;
+            pastePick(pr, 0).then(function () { ctx.toast('Food created'); ctx.render(); });
+            return;
+          }
           S.sheet = { kind: 'food', food: L.foodOfCustom(row), basis: 'serving', slot: c.slot, date: c.date, via: c.form.barcode ? 'barcode' : 'search', back: { q: '', results: [] } };
           ctx.toast(old ? 'Saved' : 'Food created'); ctx.render();
         }, function (e) { ctx.toast('Couldn\'t save: ' + (e && e.message)); });
@@ -568,6 +735,18 @@
         return true;
       }
       if (el.dataset.q) { var v = el.value.trim(); sh.qa[el.dataset.q] = el.dataset.q === 'label' ? el.value : (v === '' ? null : Number(v)); return true; }
+      if (sh.kind === 'paste' && (el.dataset.pq != null || el.dataset.pu != null || el.dataset.pm)) {
+        if (el.dataset.pm) { sh.mealName = el.value; return true; }
+        var pr = sh.rows[Number(el.dataset.pq != null ? el.dataset.pq : el.dataset.pu)];
+        if (el.dataset.pu != null) { pr.unitIdx = Number(el.value); pr.need = false; ctx.render(); return true; }
+        pr.qty = el.value.trim() === '' ? null : Number(el.value); pr.need = !(pr.qty > 0);
+        var pk = doc.getElementById('pk-' + el.dataset.pq), pt = doc.getElementById('paste-total'), tt = pasteTotals(sh);
+        if (pk) pk.textContent = rowReady(pr) ? fmt(rowAmounts(pr).kcal) + ' kcal' : '';
+        if (pt) pt.textContent = fmt(tt.kcal) + ' kcal · P ' + fmt(tt.protein_g) + ' g';
+        var pl = doc.getElementById('paste-log');
+        if (pl) { pl.textContent = logLabel(tt.n, sh.rows.filter(function (r) { return r.pick !== -1; }).length); pl.disabled = !tt.n; }
+        return true;
+      }
       if (el.dataset.l === 'qty' && sh.kind === 'food') {
         sh.qty = el.value.trim() === '' ? null : Number(el.value);
         var units = DY.unitsFor(sh.food), u = units[sh.unitIdx || 0], q = sh.qty == null ? 0 : sh.qty;
@@ -585,7 +764,7 @@
     }
     function sheetView() {
       var k = S.sheet && S.sheet.kind;
-      return k === 'add' ? addView() : k === 'food' ? detailView() : k === 'scan' ? scanView() : k === 'custom' ? customView() : k === 'meal' ? mealView() : k === 'recipe' ? recipeView() : null;
+      return k === 'add' ? addView() : k === 'paste' ? pasteView() : k === 'food' ? detailView() : k === 'scan' ? scanView() : k === 'custom' ? customView() : k === 'meal' ? mealView() : k === 'recipe' ? recipeView() : null;
     }
     return { actions: actions, onInput: onInput, sheetView: sheetView, stop: stopCamera };
   }
