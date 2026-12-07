@@ -97,7 +97,7 @@ p { margin: 8px 0 0; }
 
 /* Onboarding, Phase and forms (M3) — from the prototype's styles, on the app's tokens. */
 :root { --input: rgba(255, 255, 255, .06); --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-input[type=text], input[type=number], input[type=date], input[type=email], input[type=password], select { width: 100%; font: inherit; font-size: 16px; color: var(--fg); background: var(--input); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+input[type=text], input[type=number], input[type=date], input[type=email], input[type=password], select, textarea { width: 100%; font: inherit; font-size: 16px; color: var(--fg); background: var(--input); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
 select option, select optgroup { background-color: var(--sheet); color: var(--fg); }
 .field { display: grid; gap: 5px; }
 .field label, .field .lab { font-size: 12.5px; color: var(--muted); }
@@ -570,7 +570,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(va
 .firstread .frrow { display: flex; justify-content: space-between; margin-top: 4px; }
 
 /* Paste a list (LOG-16) */
-#paste-text { width: 100%; box-sizing: border-box; resize: vertical; }
+/* 16px or more on every field: iPhone Safari zooms in on smaller text and doesn't zoom back out. */
+#paste-text { box-sizing: border-box; resize: vertical; }
 .pasterow { display: grid; gap: 6px; }
 .pasterow.skipped { opacity: .6; }
 .pasterow .pamt { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 8px; align-items: center; }
