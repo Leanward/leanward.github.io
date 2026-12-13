@@ -43,6 +43,7 @@ test('every tab and Settings sheet opens without a page error', { skip, timeout:
       await page.click(`nav.tabs button[data-v="${tab}"]`);
       await noZoom(page, tab + ' tab');
     }
+    assert.equal(await page.$$eval('.wordmark img', (e) => e.length), 0, 'the leaf is drawn in the page, not an <img> (it flashed on iPhone)');
     assert.deepEqual(errors, []);
   } finally { await app.close(); await server.close(); }
 });

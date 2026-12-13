@@ -323,7 +323,7 @@ button.link.quietdanger { background: none; color: var(--bad); font-weight: 600;
 /* brand row and titles */
 .brandbar { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .wordmark { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-style: italic; font-size: 18px; letter-spacing: -.01em; }
-.wordmark img { width: 22px; height: 23px; }
+.wordmark svg { width: 22px; height: 23px; flex: none; }
 .wordmark .mk-l { display: none; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .wordmark .mk-l { display: inline; } :root:not([data-theme="dark"]) .wordmark .mk-d { display: none; } }
 :root[data-theme="light"] .wordmark .mk-l { display: inline; } :root[data-theme="light"] .wordmark .mk-d { display: none; }

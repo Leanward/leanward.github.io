@@ -51,10 +51,25 @@
   }
 
   /** The brand row: the leaf + wordmark on the left, actions (already-built buttons) on the right. */
+  /* The leaf mark, drawn in the page rather than loaded as an <img>. Every redraw replaces the screen, and
+   * iPhone Safari draws a new SVG <img> a moment later than the text beside it, so the leaf flashed
+   * (owner, 2026-12-13). The shapes and colours are those of icons/mark.svg and icons/mark-light.svg. */
+  var LEAF = 'M0 310 C0 150 56 8 172 0 L172 180 C172 262 92 310 0 310 Z';
+  var BASE = 'M0 310 L188 310 C248 310 293 268 302 192 C232 186 152 192 102 220 C62 243 28 278 0 310 Z';
+  function stops(c) { return '<stop offset="0" stop-color="' + c[0] + '"/><stop offset="' + c[1] + '" stop-color="' + c[2] + '"/><stop offset="1" stop-color="' + c[3] + '"/>'; }
+  function mark(cls, id, up, lo) {
+    return '<svg class="' + cls + '" viewBox="-6 -6 314 322" width="22" height="23" aria-hidden="true" focusable="false"><defs>' +
+      '<linearGradient id="' + id + 'u" x1="0" y1="1" x2=".9" y2="0">' + stops(up) + '</linearGradient>' +
+      '<linearGradient id="' + id + 'o" x1="0" y1=".6" x2="1" y2=".3">' + stops(lo) + '</linearGradient>' +
+      '<mask id="' + id + 'g" maskUnits="userSpaceOnUse" x="-20" y="-20" width="360" height="370"><rect x="-20" y="-20" width="360" height="370" fill="#fff"/><path d="' + BASE + '" stroke="#000" stroke-width="22" stroke-linejoin="round"/></mask></defs>' +
+      '<path mask="url(#' + id + 'g)" fill="url(#' + id + 'u)" d="' + LEAF + '"/><path fill="url(#' + id + 'o)" d="' + BASE + '"/></svg>';
+  }
+  var MARKS = mark('mk-d', 'lwbd', ['#5f8a53', '.55', '#a3c28e', '#dfe9c4'], ['#6f9a60', '.5', '#a3c28e', '#e3ecca']) +
+    mark('mk-l', 'lwbl', ['#24472a', '.55', '#4f7d46', '#86ad73'], ['#2c5130', '.5', '#58864d', '#8fb67b']);
   function brandbar(actions) {
     // The green leaf is the brand mark: it keeps its own colors whatever the theme (owner, 2026-11-18);
-    // the light-mode file is the same leaf adjusted for contrast on a white background.
-    return '<div class="brandbar"><span class="wordmark"><img class="mk-d" src="icons/mark.svg" alt="" width="22" height="23"><img class="mk-l" src="icons/mark-light.svg" alt="" width="22" height="23">Leanward</span>' +
+    // the light-mode version is the same leaf adjusted for contrast on a white background.
+    return '<div class="brandbar"><span class="wordmark">' + MARKS + 'Leanward</span>' +
       '<span class="brandacts">' + (actions || '') + '</span></div>';
   }
   /** A round icon button that does something (data-a). */
