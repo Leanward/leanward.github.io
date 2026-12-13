@@ -23,3 +23,23 @@ test('Intelligence card states its data in words, never a made-up percentage', (
   const html = UI.intel({ state: 'Collecting data', title: 'Building your baseline', text: 'x' });
   assert.match(html, /Collecting data/); assert.doesNotMatch(html, /Confidence:|\d+%/);
 });
+
+test('the brand bar draws the leaf in the page (no <img>), with the same shapes and colours as the icon files', () => {
+  // A redrawn SVG <img> shows a moment after the text beside it on iPhone Safari, so the leaf flashed
+  // on every redraw (owner, 2026-12-13). Drawn in the page it appears with the text.
+  const fs = require('fs'), path = require('path');
+  const html = UI.brandbar('');
+  assert.doesNotMatch(html, /<img/);
+  assert.equal((html.match(/<svg /g) || []).length, 2, 'a dark-mode and a light-mode leaf');
+  const colours = (s) => (s.match(/stop-color="(#[0-9a-f]{6})"/g) || []).map((x) => x.slice(12, 19));
+  const paths = (s) => (s.match(/ d="([^"]+)"/g) || []);
+  const [dark, light] = html.split('<svg ').slice(1);
+  for (const [svg, file] of [[dark, 'mark.svg'], [light, 'mark-light.svg']]) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'icons', file), 'utf8');
+    assert.deepEqual(colours(svg), colours(src), file + ' colours');
+    assert.deepEqual(paths(svg), paths(src), file + ' shapes');
+  }
+  // Gradient and mask names are unique on the page.
+  const ids = html.match(/ id="([^"]+)"/g);
+  assert.equal(new Set(ids).size, ids.length);
+});
